@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import type { User } from 'firebase/auth';
 import { useLanguage } from '../i18n';
 import {
   buildDateKey,
@@ -10,8 +11,20 @@ import {
   localDateKey,
   sortTrackedDateEvents,
 } from '../services/dateTracker';
+import { firebaseErrorCode, sharedSyncErrorKey } from '../services/firebaseSharedCards';
+import {
+  addSharedDateEvent,
+  deleteSharedDateEvent,
+  SharedDateEventsFullError,
+  subscribeToSharedDateEvents,
+} from '../services/firebaseSharedDates';
+import {
+  firebaseSharedNotesConfigured,
+  listenForSharedNotesAuth,
+} from '../services/firebaseSharedNotes';
 import { MAX_DATE_EVENT_TITLE_LENGTH, storageService } from '../services/storage';
 import type { DateEventFormat, DateEventItem } from '../types/app';
+import { SharedTabButton } from './SharedTabButton';
 
 interface DateTrackerProps {
   readonly dragHandle?: ReactNode;
@@ -44,7 +57,17 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [showAllEvents, setShowAllEvents] = useState(false);
+  const [shared, setShared] = useState(false);
+  const [sharedUser, setSharedUser] = useState<User | null>(null);
+  const [sharedAuthChecking, setSharedAuthChecking] = useState(firebaseSharedNotesConfigured);
+  const [sharedEvents, setSharedEvents] = useState<DateEventItem[]>([]);
+  const [sharedLoading, setSharedLoading] = useState(false);
+  const [sharedBusy, setSharedBusy] = useState(false);
+  const [sharedError, setSharedError] = useState('');
   const errorTimerRef = useRef<number | null>(null);
+  const visibleEvents = shared ? sharedEvents : events;
+  const listLoading = shared ? sharedLoading : loading;
+  const sharedReady = !shared || (!!sharedUser && !sharedLoading);
 
   const monthLabels = useMemo(() => Array.from({ length: 12 }, (_, index) => (
     new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(2024, index, 1))
@@ -66,6 +89,44 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
   useEffect(() => {
     if (!loading) onEventsChange?.(events);
   }, [events, loading, onEventsChange]);
+
+  useEffect(() => {
+    const unsubscribe = listenForSharedNotesAuth((user) => {
+      setSharedUser(user);
+      setSharedAuthChecking(false);
+    });
+    if (!unsubscribe) setSharedAuthChecking(false);
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!shared || !sharedUser) {
+      setSharedEvents([]);
+      setSharedLoading(false);
+      return undefined;
+    }
+    let active = true;
+    setSharedLoading(true);
+    setSharedError('');
+    const unsubscribe = subscribeToSharedDateEvents(
+      sharedUser,
+      (items) => {
+        if (!active) return;
+        setSharedEvents(sortTrackedDateEvents(items));
+        setSharedLoading(false);
+        setSharedError('');
+      },
+      (subscriptionError) => {
+        if (!active) return;
+        setSharedLoading(false);
+        setSharedError(t(sharedSyncErrorKey(subscriptionError)));
+      },
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [shared, sharedUser, t]);
 
   useEffect(() => {
     let active = true;
@@ -122,6 +183,25 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
       return;
     }
 
+    if (shared) {
+      if (!sharedUser) return;
+      setSharedBusy(true);
+      try {
+        await addSharedDateEvent(sharedUser, normalizedTitle, date, format, indefinite);
+        setTitle('');
+        setError('');
+      } catch (saveError) {
+        showTemporaryError(t(saveError instanceof SharedDateEventsFullError
+          ? 'dateTracker.sharedFull'
+          : firebaseErrorCode(saveError) === 'permission-denied'
+            ? 'shared.notAllowed'
+            : 'dateTracker.saveError'));
+      } finally {
+        setSharedBusy(false);
+      }
+      return;
+    }
+
     try {
       const created = await storageService.addDateEvent(normalizedTitle, date, format, indefinite);
       setEvents((current) => sortTrackedDateEvents([...current, created]));
@@ -146,8 +226,13 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
   const deleteEvent = async (id: string) => {
     setDeletingId(id);
     try {
-      await storageService.deleteDateEvent(id);
-      setEvents((current) => current.filter((item) => item.id !== id));
+      if (shared) {
+        if (!sharedUser) return;
+        await deleteSharedDateEvent(sharedUser, id);
+      } else {
+        await storageService.deleteDateEvent(id);
+        setEvents((current) => current.filter((item) => item.id !== id));
+      }
       setPendingDeleteId(null);
       setError('');
     } catch {
@@ -155,6 +240,13 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
     } finally {
       setDeletingId(null);
     }
+  };
+
+  const toggleShared = () => {
+    setShared((current) => !current);
+    setPendingDeleteId(null);
+    setShowAllEvents(false);
+    setError('');
   };
 
   const dateFields = {
@@ -189,9 +281,17 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
   return (
     <section className="self-start rounded-3xl border border-theme-border bg-card p-5 shadow-[var(--shadow)]">
       <div className="flex items-start justify-between gap-3">
-        <h2 className="text-[1.1rem] font-bold text-heading">{t('dateTracker.title')}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-[1.1rem] font-bold text-heading">{t('dateTracker.title')}</h2>
+          <SharedTabButton
+            active={shared}
+            openLabel={t('dateTracker.sharedOpen')}
+            leaveLabel={t('dateTracker.sharedLeave')}
+            onToggle={toggleShared}
+          />
+        </div>
         <div className="flex items-center gap-1.5">
-          {events.length > 5 && (
+          {visibleEvents.length > 5 && (
             <button
               type="button"
               className="grid size-7 cursor-pointer place-items-center rounded-lg border border-theme-border bg-panel text-info transition-colors hover:border-theme-accent/60 hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/30"
@@ -208,6 +308,22 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
           {dragHandle}
         </div>
       </div>
+      {shared && (
+        <div className="mt-3 flex min-h-9 items-center gap-2 rounded-xl border border-amber-400/35 bg-panel px-3 py-2">
+          {!firebaseSharedNotesConfigured ? (
+            <span className="text-xs text-info">{t('note.sharedNotConfigured')}</span>
+          ) : sharedAuthChecking ? (
+            <span className="text-xs text-info">{t('note.sharedChecking')}</span>
+          ) : sharedUser ? (
+            <span className="min-w-0 flex-1 truncate text-xs text-info" title={sharedUser.email ?? undefined}>
+              {t('dateTracker.sharedSignedIn', { email: sharedUser.email ?? '' })}
+            </span>
+          ) : (
+            <span className="text-xs text-amber-300">{t('shared.connectHint')}</span>
+          )}
+        </div>
+      )}
+      {shared && sharedError && <p className="mt-2 text-xs text-red-300" role="alert">{sharedError}</p>}
       <form className="mt-4 space-y-3" onSubmit={(event) => void addEvent(event)}>
         <input type="text" value={title} maxLength={MAX_DATE_EVENT_TITLE_LENGTH} onChange={(event) => setTitle(event.target.value)} placeholder={t('dateTracker.eventName')} aria-label={t('dateTracker.eventName')} className="w-full rounded-xl border border-theme-border bg-transparent px-3 py-2.5 text-heading outline-none placeholder:text-info focus:ring-2 focus:ring-theme-accent/30" />
         <div className="flex flex-wrap items-center gap-2">
@@ -231,18 +347,19 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
         <div className="flex gap-2">
           {format === 'dmy' ? [dateFields.day, dateFields.month, dateFields.year] : [dateFields.month, dateFields.day, dateFields.year]}
         </div>
-        <button type="submit" className="w-full cursor-pointer rounded-xl border border-theme-accent bg-theme-accent px-4 py-2.5 font-semibold text-white shadow-[0_8px_20px_rgba(14,26,69,0.12)] transition-all hover:-translate-y-px hover:brightness-110">
-          {t('dateTracker.add')}
+        <button type="submit" disabled={!sharedReady || sharedBusy} className="w-full cursor-pointer rounded-xl border border-theme-accent bg-theme-accent px-4 py-2.5 font-semibold text-white shadow-[0_8px_20px_rgba(14,26,69,0.12)] transition-all hover:-translate-y-px hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:brightness-100">
+          {sharedBusy ? '…' : t(shared ? 'dateTracker.sharedAdd' : 'dateTracker.add')}
         </button>
         {error && <p className="text-xs text-red-300" role="alert">{error}</p>}
       </form>
       <div
-        className={`mt-4 min-h-[250px] ${events.length > 5 && !showAllEvents ? 'h-[250px] overflow-y-auto pr-1' : ''}`}
+        className={`mt-4 min-h-[250px] ${visibleEvents.length > 5 && !showAllEvents ? 'h-[250px] overflow-y-auto pr-1' : ''}`}
         aria-live="polite"
-        aria-busy={loading}
+        aria-busy={listLoading}
       >
-        {!loading && events.length === 0 && <span className="sr-only">{t('dateTracker.empty')}</span>}
-        {events.map((item) => {
+        {shared && sharedUser && sharedLoading && <p className="text-xs text-info">{t('dateTracker.sharedLoading')}</p>}
+        {!listLoading && visibleEvents.length === 0 && <span className="sr-only">{t('dateTracker.empty')}</span>}
+        {visibleEvents.map((item) => {
           const days = calendarDaysRemaining(item.date, new Date(`${todayKey}T12:00:00`));
           const elapsedDays = item.indefinite
             ? calendarDaysElapsedSince(item.date, new Date(`${todayKey}T12:00:00`))

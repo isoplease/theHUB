@@ -10,6 +10,7 @@ theHUB is a native Windows desktop workspace built with Tauri, React, TypeScript
 - Stopwatch and 24-hour timer in a shared card
 - Ten persistent file, folder, and website URL shortcuts with native Windows icons
 - Contacts card with structured exports, a date tracker, and a screenshot tool
+- One Google account (connected under the clock) syncs the shared areas across your PCs: Quick Note V and the "Ortak" tabs of the Date Tracker and Calendar cards
 - Media session controls, multi-monitor taskbar strips, a floating panel, and a joystick menu for file conversion (Word/PDF)
 - Ctrl+Alt+X screen text capture with Windows OCR, and Ctrl+F12 to show or hide theHUB
 - Drag-and-drop card ordering with a persistent single-column layout
@@ -85,7 +86,7 @@ The rest of theHUB works without a Google account. To enable the shared V worksp
 1. Create a Firebase Web App and a Google OAuth client with application type **Desktop app** in the same Google Cloud project.
 2. Enable Google as a Firebase Authentication provider, add `tauri.localhost` and `localhost` to Authentication's authorized domains, and create a Cloud Firestore database.
 3. Copy `.env.example` to `.env.local` and fill in the Firebase Web App values, the desktop OAuth client ID, and the desktop OAuth client secret. `.env.local` is ignored by Git; never commit it.
-4. Allow each Google account that may use V: sign in once in theHUB, copy the account's **User UID** from Firebase console → Authentication → Users, and create an empty document `allowedUsers/<UID>` in Firestore (console only; clients cannot read or write this collection).
+4. Allow each Google account that may use the shared areas: sign in once in theHUB, copy the account's **User UID** from Firebase console → Authentication → Users, and create an empty document `allowedUsers/<UID>` in Firestore (console only; clients cannot read or write this collection).
 5. Deploy the included Firestore rules with `firebase deploy --only firestore:rules`.
 
 Google sign-in opens the system browser and uses OAuth authorization code with PKCE and a temporary loopback callback. Firebase Auth uses durable WebView storage, so the Google session remains signed in across app restarts unless the user signs out, the stored data is cleared, or Firebase revokes the session. V does not keep a local offline copy or recovery backup. If edits arrive from another PC while this PC has unsaved edits, the app asks which version to keep.

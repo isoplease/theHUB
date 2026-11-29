@@ -41,6 +41,40 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Shared card areas ("Ortak" tabs): one document per card.
+    // To add a new shared card, add its id to the list below and to
+    // SharedCardId in src/services/firebaseSharedCards.ts.
+    // The app validates every entry it reads, so the payload itself is only
+    // required to be a map here; Firestore caps each document at 1 MiB.
+    match /users/{userId}/sharedCards/{cardId} {
+      function isOwner() {
+        return request.auth != null
+          && request.auth.uid == userId
+          && cardId in ['dateTracker', 'calendar']
+          && isAllowedUser();
+      }
+
+      function hasValidPayload() {
+        return request.resource.data.keys().hasOnly(['payload', 'revision', 'updatedAt', 'ownerUid'])
+          && request.resource.data.keys().hasAll(['payload', 'revision', 'updatedAt', 'ownerUid'])
+          && request.resource.data.payload is map
+          && request.resource.data.revision is int
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.ownerUid == request.auth.uid;
+      }
+
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && hasValidPayload()
+        && request.resource.data.revision == 1;
+      allow update: if isOwner()
+        && hasValidPayload()
+        && resource.data.revision is int
+        && request.resource.data.revision == resource.data.revision + 1;
+
+      allow delete: if false;
+    }
+
     // Everything else, including /allowedUsers, is closed to clients.
     match /{document=**} {
       allow read, write: if false;
