@@ -55,3 +55,44 @@ export function sortTrackedDateEvents(events: readonly DateEventItem[]): DateEve
     || left.createdAt.localeCompare(right.createdAt)
   ));
 }
+
+export const MAX_SHARED_DATE_EVENTS = 200;
+
+function isDateEventItem(value: unknown, maxTitleLength: number): value is DateEventItem {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  return typeof item.id === 'string'
+    && item.id.length > 0
+    && item.id.length <= 64
+    && typeof item.title === 'string'
+    && item.title.trim().length > 0
+    && item.title.length <= maxTitleLength
+    && typeof item.date === 'string'
+    && isValidDateKey(item.date)
+    && (item.format === 'dmy' || item.format === 'mdy')
+    && (item.indefinite === undefined || typeof item.indefinite === 'boolean')
+    && typeof item.createdAt === 'string'
+    && item.createdAt.length <= 40;
+}
+
+// Data from the shared Firestore document is untrusted: keep only well-formed
+// entries, copy only known fields, drop duplicate ids, and cap the list size.
+export function sanitizeDateEvents(value: unknown, maxTitleLength: number): DateEventItem[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: DateEventItem[] = [];
+  for (const candidate of value) {
+    if (result.length >= MAX_SHARED_DATE_EVENTS) break;
+    if (!isDateEventItem(candidate, maxTitleLength) || seen.has(candidate.id)) continue;
+    seen.add(candidate.id);
+    result.push({
+      id: candidate.id,
+      title: candidate.title,
+      date: candidate.date,
+      format: candidate.format,
+      indefinite: candidate.indefinite === true,
+      createdAt: candidate.createdAt,
+    });
+  }
+  return result;
+}

@@ -7,6 +7,8 @@ import {
   formatTrackedDate,
   isValidDateKey,
   localDateKey,
+  MAX_SHARED_DATE_EVENTS,
+  sanitizeDateEvents,
   sortTrackedDateEvents,
 } from '../src/services/dateTracker.ts';
 import type { DateEventItem } from '../src/types/app.ts';
@@ -66,4 +68,34 @@ test('normal tarihleri korur ve süresiz kayıtları başlangıç tarihine göre
     sortTrackedDateEvents(items).map((item) => item.id),
     ['deadline', 'new-contract', 'old-contract'],
   );
+});
+
+test('ortak listeden gelen bozuk veya fazla kayıtları ayıklar', () => {
+  const valid = {
+    id: 'a1',
+    title: 'Vize',
+    date: '2027-03-10',
+    format: 'dmy',
+    createdAt: '2026-11-29T09:00:00.000Z',
+  };
+  const result = sanitizeDateEvents([
+    valid,
+    { ...valid, id: 'a1', title: 'Aynı id tekrar' },
+    { ...valid, id: 'b2', date: '2027-02-30' },
+    { ...valid, id: 'c3', format: 'ymd' },
+    { ...valid, id: 'd4', title: '   ' },
+    { ...valid, id: 'e5', title: 'x'.repeat(121) },
+    { ...valid, id: 'f6', indefinite: 'yes' },
+    { ...valid, id: 'g7', extra: '<script>' },
+    null,
+    'metin',
+  ], 120);
+  assert.deepEqual(result.map((item) => item.id), ['a1', 'g7']);
+  assert.equal('extra' in result[1], false);
+  assert.equal(result[0].indefinite, false);
+  assert.deepEqual(sanitizeDateEvents('liste değil', 120), []);
+  assert.deepEqual(sanitizeDateEvents(undefined, 120), []);
+
+  const many = Array.from({ length: MAX_SHARED_DATE_EVENTS + 5 }, (_, index) => ({ ...valid, id: `id-${index}` }));
+  assert.equal(sanitizeDateEvents(many, 120).length, MAX_SHARED_DATE_EVENTS);
 });

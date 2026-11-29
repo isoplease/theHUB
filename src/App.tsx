@@ -24,6 +24,7 @@ import './App.css';
 import { AppearanceSettings } from './components/AppearanceSettings';
 import { Contacts } from './components/Contacts';
 import { DateTimeDisplay } from './components/DateTimeDisplay';
+import { SharedAccountStatus } from './components/SharedAccountStatus';
 import { DateTracker } from './components/DateTracker';
 import { FloatingMediaControls, MediaControls } from './components/MediaControls';
 import { PathShortcuts } from './components/PathShortcuts';
@@ -558,6 +559,7 @@ function App() {
             />
           </div>
           <DateTimeDisplay />
+          <SharedAccountStatus />
         </div>
       </header>
 

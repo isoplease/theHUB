@@ -1,9 +1,31 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { User } from 'firebase/auth';
 import type { DateEventItem, TodoHistoryItem, TodoItem } from '../types/app';
 import { MAX_TODO_TITLE_LENGTH, storageService } from '../services/storage';
 import { refreshReminders, TODO_REMINDER_OPEN_EVENT } from '../services/reminders';
+import {
+  AUTOMATION_FREQUENCIES,
+  type CalendarAutomation,
+  type CalendarDayMeta,
+  MAX_AUTOMATION_NAME_LENGTH,
+  MAX_DAY_NOTE_LENGTH,
+  normalizeCalendarDayMeta,
+} from '../services/calendar';
+import { sharedSyncErrorKey } from '../services/firebaseSharedCards';
+import {
+  SharedCalendarFullError,
+  subscribeToSharedCalendar,
+  updateSharedCalendar,
+} from '../services/firebaseSharedCalendar';
+import { subscribeToSharedDateEvents } from '../services/firebaseSharedDates';
+import {
+  firebaseSharedNotesConfigured,
+  listenForSharedNotesAuth,
+  registerSharedSignOutGuard,
+} from '../services/firebaseSharedNotes';
 import { useLanguage } from '../i18n';
+import { SharedTabButton } from './SharedTabButton';
 import { VisibilityToggle } from './VisibilityToggle';
 
 interface TodoListProps {
@@ -11,15 +33,6 @@ interface TodoListProps {
   readonly onAutomationCountChange?: (count: number) => void;
   readonly dateEvents?: readonly DateEventItem[];
   readonly dragHandle?: ReactNode;
-}
-
-interface CalendarAutomation {
-  id: string;
-  startDate: string;
-  day: number;
-  color: string;
-  frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
-  name?: string;
 }
 
 interface TodoHistoryViewItem {
@@ -30,17 +43,9 @@ interface TodoHistoryViewItem {
   source: 'archive' | 'todo';
 }
 
-type CalendarDayStatus = 'done' | 'missed';
-
-interface CalendarDayMeta {
-  note?: string;
-  status?: CalendarDayStatus;
-}
-
 const CALENDAR_AUTOMATIONS_KEY = 'calendar-automations-v1';
 const CALENDAR_DAY_META_KEY = 'calendar-day-meta-v1';
-const MAX_DAY_NOTE_LENGTH = 500;
-const AUTOMATION_FREQUENCIES = ['daily', 'weekly', 'monthly', 'yearly'] as const;
+const SHARED_DAY_META_SAVE_DELAY_MS = 700;
 const VISIBLE_AUTOMATION_FREQUENCIES = AUTOMATION_FREQUENCIES.filter(
   (frequency) => frequency !== 'daily',
 );
@@ -166,19 +171,133 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
   const [automationColor, setAutomationColor] = useState('#ef4444');
   const [automationName, setAutomationName] = useState('');
   const [automationFrequency, setAutomationFrequency] = useState<CalendarAutomation['frequency'] | null>(null);
+  const [calendarShared, setCalendarShared] = useState(false);
+  const [sharedUser, setSharedUser] = useState<User | null>(null);
+  const [sharedAuthChecking, setSharedAuthChecking] = useState(firebaseSharedNotesConfigured);
+  const [sharedAutomations, setSharedAutomations] = useState<CalendarAutomation[]>([]);
+  const [sharedDayMeta, setSharedDayMeta] = useState<Record<string, CalendarDayMeta>>({});
+  const [sharedDateEvents, setSharedDateEvents] = useState<DateEventItem[]>([]);
+  const [sharedLoading, setSharedLoading] = useState(false);
+  const [sharedError, setSharedError] = useState('');
+  // Day notes are typed key by key, so shared edits are batched and saved after a short pause.
+  const pendingSharedDayMetaRef = useRef(new Map<string, CalendarDayMeta | null>());
+  const sharedDayMetaTimerRef = useRef<number | null>(null);
+  const sharedUserRef = useRef<User | null>(null);
+  sharedUserRef.current = sharedUser;
   const activeCalendarAutomations = useMemo(
     () => calendarAutomations.filter((automation) => automation.frequency !== 'daily'),
     [calendarAutomations],
   );
+  const shownAutomations = calendarShared ? sharedAutomations : calendarAutomations;
+  const shownActiveAutomations = useMemo(
+    () => shownAutomations.filter((automation) => automation.frequency !== 'daily'),
+    [shownAutomations],
+  );
+  const shownDayMeta = calendarShared ? sharedDayMeta : calendarDayMeta;
+  const shownTodos = calendarShared ? [] : todos;
+  const shownDateEvents = calendarShared ? sharedDateEvents : dateEvents;
   const deadlinesByDate = useMemo(() => {
     const grouped = new Map<string, DateEventItem[]>();
-    dateEvents.forEach((item) => {
+    shownDateEvents.forEach((item) => {
       const items = grouped.get(item.date) ?? [];
       items.push(item);
       grouped.set(item.date, items);
     });
     return grouped;
-  }, [dateEvents]);
+  }, [shownDateEvents]);
+
+  useEffect(() => {
+    const unsubscribe = listenForSharedNotesAuth((user) => {
+      setSharedUser(user);
+      setSharedAuthChecking(false);
+    });
+    if (!unsubscribe) setSharedAuthChecking(false);
+    return unsubscribe;
+  }, []);
+
+  const flushSharedDayMeta = useCallback(async (): Promise<boolean> => {
+    if (sharedDayMetaTimerRef.current) {
+      window.clearTimeout(sharedDayMetaTimerRef.current);
+      sharedDayMetaTimerRef.current = null;
+    }
+    const user = sharedUserRef.current;
+    const pending = new Map(pendingSharedDayMetaRef.current);
+    if (!user || pending.size === 0) return true;
+    try {
+      await updateSharedCalendar(user, (data) => {
+        const dayMeta = { ...data.dayMeta };
+        pending.forEach((meta, key) => {
+          if (meta) dayMeta[key] = meta;
+          else delete dayMeta[key];
+        });
+        return { ...data, dayMeta };
+      });
+      pending.forEach((meta, key) => {
+        if (pendingSharedDayMetaRef.current.get(key) === meta) pendingSharedDayMetaRef.current.delete(key);
+      });
+      return true;
+    } catch (saveError) {
+      setSharedError(t(saveError instanceof SharedCalendarFullError
+        ? 'calendar.sharedFull'
+        : sharedSyncErrorKey(saveError) === 'shared.syncError' ? 'calendar.sharedSaveError' : sharedSyncErrorKey(saveError)));
+      return false;
+    }
+  }, [t]);
+
+  // Signing out from the account control first saves day notes that are still waiting.
+  useEffect(() => registerSharedSignOutGuard(flushSharedDayMeta), [flushSharedDayMeta]);
+
+  useEffect(() => {
+    if (!calendarShared || !sharedUser) {
+      setSharedAutomations([]);
+      setSharedDayMeta({});
+      setSharedDateEvents([]);
+      setSharedLoading(false);
+      return undefined;
+    }
+    let active = true;
+    setSharedLoading(true);
+    setSharedError('');
+    const handleError = (subscriptionError: Error) => {
+      if (!active) return;
+      setSharedLoading(false);
+      setSharedError(t(sharedSyncErrorKey(subscriptionError)));
+    };
+    const unsubscribeCalendar = subscribeToSharedCalendar(
+      sharedUser,
+      (data) => {
+        if (!active) return;
+        setSharedAutomations(data.automations);
+        // Keep this PC's not-yet-saved day notes on screen while other updates arrive.
+        const merged = { ...data.dayMeta };
+        pendingSharedDayMetaRef.current.forEach((meta, key) => {
+          if (meta) merged[key] = meta;
+          else delete merged[key];
+        });
+        setSharedDayMeta(merged);
+        setSharedLoading(false);
+        setSharedError('');
+      },
+      handleError,
+    );
+    const unsubscribeDates = subscribeToSharedDateEvents(
+      sharedUser,
+      (events) => {
+        if (active) setSharedDateEvents(events);
+      },
+      handleError,
+    );
+    return () => {
+      active = false;
+      unsubscribeCalendar();
+      unsubscribeDates();
+      void flushSharedDayMeta();
+    };
+  }, [calendarShared, sharedUser, t, flushSharedDayMeta]);
+
+  useEffect(() => () => {
+    if (sharedDayMetaTimerRef.current) window.clearTimeout(sharedDayMetaTimerRef.current);
+  }, []);
 
   useEffect(() => {
     const loadTodos = async () => {
@@ -346,8 +465,8 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
     });
   }, [monthCursor]);
 
-  const selectedTodos = todos.filter((todo) => todoDate(todo) === selectedDate);
-  const selectedAutomations = activeCalendarAutomations.filter((automation) =>
+  const selectedTodos = shownTodos.filter((todo) => todoDate(todo) === selectedDate);
+  const selectedAutomations = shownActiveAutomations.filter((automation) =>
     automationOccursOn(automation, selectedDate),
   );
   const selectedDailyAutomation = selectedAutomations.find(
@@ -362,14 +481,49 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
   const selectedYearlyAutomation = selectedAutomations.find(
     (automation) => automation.frequency === 'yearly',
   );
-  const selectedDayMeta = calendarDayMeta[selectedDate] ?? {};
+  const selectedDayMeta = shownDayMeta[selectedDate] ?? {};
 
   const saveCalendarAutomations = (automations: CalendarAutomation[]) => {
     setCalendarAutomations(automations);
     localStorage.setItem(CALENDAR_AUTOMATIONS_KEY, JSON.stringify(automations));
   };
 
+  const sharedCalendarReady = !calendarShared || (!!sharedUser && !sharedLoading);
+
+  const changeAutomations = (change: (automations: CalendarAutomation[]) => CalendarAutomation[]) => {
+    if (!calendarShared) {
+      saveCalendarAutomations(change(calendarAutomations));
+      return;
+    }
+    const user = sharedUserRef.current;
+    if (!user) return;
+    setSharedAutomations((current) => change(current));
+    void updateSharedCalendar(user, (data) => ({ ...data, automations: change(data.automations) }))
+      .catch((saveError: unknown) => {
+        setSharedError(t(saveError instanceof SharedCalendarFullError
+          ? 'calendar.sharedFull'
+          : sharedSyncErrorKey(saveError) === 'shared.syncError' ? 'calendar.sharedSaveError' : sharedSyncErrorKey(saveError)));
+      });
+  };
+
   const updateSelectedDayMeta = (patch: Partial<CalendarDayMeta>) => {
+    if (calendarShared) {
+      if (!sharedUserRef.current) return;
+      const normalized = normalizeCalendarDayMeta({ ...sharedDayMeta[selectedDate], ...patch });
+      setSharedDayMeta((current) => {
+        const next = { ...current };
+        if (normalized) next[selectedDate] = normalized;
+        else delete next[selectedDate];
+        return next;
+      });
+      pendingSharedDayMetaRef.current.set(selectedDate, normalized);
+      if (sharedDayMetaTimerRef.current) window.clearTimeout(sharedDayMetaTimerRef.current);
+      sharedDayMetaTimerRef.current = window.setTimeout(() => {
+        sharedDayMetaTimerRef.current = null;
+        void flushSharedDayMeta();
+      }, SHARED_DAY_META_SAVE_DELAY_MS);
+      return;
+    }
     setCalendarDayMeta((current) => {
       const updatedMeta = { ...current[selectedDate], ...patch };
       const normalizedMeta: CalendarDayMeta = {
@@ -389,21 +543,19 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
     const existing = selectedAutomations.find((automation) => automation.frequency === frequency);
     const name = automationName.trim() || undefined;
     if (existing) {
-      saveCalendarAutomations(calendarAutomations.map((automation) =>
+      changeAutomations((automations) => automations.map((automation) =>
         automation.id === existing.id ? { ...automation, color: automationColor, name } : automation,
       ));
     } else {
-      saveCalendarAutomations([
-        ...calendarAutomations,
-        {
-          id: `${Date.now()}-${selectedDate}`,
-          startDate: selectedDate,
-          day: selectedDay,
-          color: automationColor,
-          frequency,
-          name,
-        },
-      ]);
+      const created: CalendarAutomation = {
+        id: `${Date.now()}-${selectedDate}`,
+        startDate: selectedDate,
+        day: selectedDay,
+        color: automationColor,
+        frequency,
+        name,
+      };
+      changeAutomations((automations) => [...automations, created]);
     }
     setAutomationEditorOpen(false);
     setAutomationFrequency(null);
@@ -412,7 +564,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
   const handleSelectedAutomationsRemove = () => {
     if (selectedAutomations.length === 0) return;
     const selectedIds = new Set(selectedAutomations.map((automation) => automation.id));
-    saveCalendarAutomations(calendarAutomations.filter(
+    changeAutomations((automations) => automations.filter(
       (automation) => !selectedIds.has(automation.id),
     ));
     setAutomationEditorOpen(false);
@@ -440,6 +592,19 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
           >
             {view === 'todos' ? t('tasks.calendar') : t('tasks.title')}
           </button>
+          {view === 'calendar' && (
+            <SharedTabButton
+              active={calendarShared}
+              openLabel={t('calendar.sharedOpen')}
+              leaveLabel={t('calendar.sharedLeave')}
+              onToggle={() => {
+                setCalendarShared((current) => !current);
+                setAutomationEditorOpen(false);
+                setAutomationFrequency(null);
+                setSharedError('');
+              }}
+            />
+          )}
           <VisibilityToggle
             concealed={tasksConcealed}
             showLabel={t('tasks.reveal')}
@@ -545,6 +710,23 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
             </button>
           </div>
 
+          {calendarShared && (
+            <div className="mb-3 space-y-1 rounded-xl border border-amber-400/35 bg-panel px-3 py-2 text-xs">
+              {!firebaseSharedNotesConfigured ? (
+                <p className="text-info">{t('note.sharedNotConfigured')}</p>
+              ) : sharedAuthChecking ? (
+                <p className="text-info">{t('note.sharedChecking')}</p>
+              ) : !sharedUser ? (
+                <p className="text-amber-300">{t('shared.connectHint')}</p>
+              ) : sharedLoading ? (
+                <p className="text-info">{t('calendar.sharedLoading')}</p>
+              ) : (
+                <p className="text-info">{t('calendar.sharedInfo')}</p>
+              )}
+              {sharedError && <p className="text-red-300" role="alert">{sharedError}</p>}
+            </div>
+          )}
+
           <div className="grid grid-cols-7 gap-1 text-center">
             {weekDays.map((day) => (
               <span key={day} className="py-1 text-xs font-semibold text-info">{day}</span>
@@ -552,12 +734,12 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
             {calendarDays.map((day, index) => {
               if (!day) return <span key={`empty-${index}`} className="h-12" />;
               const key = dateKey(day);
-              const taskCount = todos.filter((todo) => todoDate(todo) === key).length;
-              const dayMeta = calendarDayMeta[key];
+              const taskCount = shownTodos.filter((todo) => todoDate(todo) === key).length;
+              const dayMeta = shownDayMeta[key];
               const hasDayNote = Boolean(dayMeta?.note?.trim());
               const dayDeadlines = deadlinesByDate.get(key) ?? [];
               const hasDeadline = dayDeadlines.length > 0;
-              const dayAutomations = activeCalendarAutomations.filter(
+              const dayAutomations = shownActiveAutomations.filter(
                 (automation) => automationOccursOn(automation, key),
               );
               const yearlyAutomation = dayAutomations.find(
@@ -600,7 +782,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
                   } : undefined}
                   onClick={() => {
                     setSelectedDate(key);
-                    const automation = activeCalendarAutomations.find((item) => automationOccursOn(item, key));
+                    const automation = shownActiveAutomations.find((item) => automationOccursOn(item, key));
                     setAutomationColor(automation?.color ?? '#ef4444');
                     setAutomationName(automation?.name ?? '');
                     setAutomationFrequency(null);
@@ -688,18 +870,20 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
               <label className="min-w-0">
                 <span className="sr-only">{t('calendar.selectedDayNote')}</span>
                 <textarea
+                  disabled={!sharedCalendarReady}
                   value={selectedDayMeta.note ?? ''}
                   maxLength={MAX_DAY_NOTE_LENGTH}
                   rows={2}
                   placeholder={t('calendar.addDayNote')}
                   aria-label={t('calendar.selectedDayNote')}
-                  className="block w-full resize-none rounded-lg border border-theme-border bg-panel px-3 py-2 text-sm text-heading outline-none focus:border-theme-accent focus:ring-2 focus:ring-theme-accent/20"
+                  className="block w-full resize-none rounded-lg border border-theme-border bg-panel px-3 py-2 text-sm text-heading outline-none focus:border-theme-accent focus:ring-2 focus:ring-theme-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
                   onChange={(event) => updateSelectedDayMeta({ note: event.target.value })}
                 />
               </label>
               <div className="flex gap-1.5" aria-label={t('calendar.dayStatus')}>
                 <button
                   type="button"
+                  disabled={!sharedCalendarReady}
                   aria-label={t('calendar.markDone')}
                   aria-pressed={selectedDayMeta.status === 'done'}
                   title={t('calendar.done')}
@@ -716,6 +900,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
                 </button>
                 <button
                   type="button"
+                  disabled={!sharedCalendarReady}
                   aria-label={t('calendar.markMissed')}
                   aria-pressed={selectedDayMeta.status === 'missed'}
                   title={t('calendar.missed')}
@@ -736,7 +921,8 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  className="cursor-pointer rounded-lg border border-theme-border bg-panel px-3 py-2 text-sm font-semibold text-heading"
+                  disabled={!sharedCalendarReady}
+                  className="cursor-pointer rounded-lg border border-theme-border bg-panel px-3 py-2 text-sm font-semibold text-heading disabled:cursor-not-allowed disabled:opacity-50"
                   onClick={() => {
                     const selectedAutomation = selectedWeeklyAutomation
                       ?? selectedMonthlyAutomation
@@ -769,7 +955,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
                     <input
                       type="text"
                       value={automationName}
-                      maxLength={80}
+                      maxLength={MAX_AUTOMATION_NAME_LENGTH}
                       placeholder={t('automation.name')}
                       aria-label={t('automation.name')}
                       className="min-w-0 flex-1 rounded-lg border border-theme-border bg-panel px-3 py-2 text-sm text-heading outline-none"

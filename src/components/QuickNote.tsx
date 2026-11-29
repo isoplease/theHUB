@@ -16,9 +16,8 @@ import type { NoteExportFormat } from '../services/noteExport';
 import {
   firebaseSharedNotesConfigured,
   listenForSharedNotesAuth,
+  registerSharedSignOutGuard,
   saveSharedNote,
-  signInToSharedNotes,
-  signOutOfSharedNotes,
   subscribeToSharedNote,
   SharedNoteRevisionConflict,
   type SharedNoteSnapshot,
@@ -525,7 +524,6 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   const [sharedUser, setSharedUser] = useState<User | null>(null);
   const [sharedAuthChecking, setSharedAuthChecking] = useState(workspaceId === 5);
   const [sharedNoteLoaded, setSharedNoteLoaded] = useState(false);
-  const [sharedBusy, setSharedBusy] = useState(false);
   const [sharedSyncStatus, setSharedSyncStatus] = useState<'idle' | 'pending' | 'synced'>('idle');
   const [showSharedSyncNotice, setShowSharedSyncNotice] = useState(false);
   const [sharedSyncError, setSharedSyncError] = useState('');
@@ -1326,40 +1324,19 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
     onWorkspaceChange(nextWorkspaceId);
   };
 
-  const handleSharedSignIn = async () => {
-    setSharedBusy(true);
-    setSharedSyncError('');
-    try {
-      await signInToSharedNotes();
-    } catch (error) {
-      const errorCode = error && typeof error === 'object' && 'code' in error
-        && typeof error.code === 'string'
-        ? error.code
-        : typeof error === 'string' ? error : '';
-      const diagnostic = errorCode.replace(/[^a-zA-Z0-9_:/ -]/g, '').slice(0, 100);
-      const message = initialTranslateRef.current('note.sharedSignInError');
-      setSharedSyncError(diagnostic ? `${message} (${diagnostic})` : message);
-    } finally {
-      setSharedBusy(false);
-    }
-  };
-
-  const handleSharedSignOut = async () => {
-    if (sharedConflict) return;
+  // The central Google account control (under the clock) asks this card before
+  // signing out, so unsaved V edits are saved first.
+  const sharedSignOutGuardRef = useRef<() => Promise<boolean>>(async () => true);
+  sharedSignOutGuardRef.current = async () => {
+    if (workspaceId !== 5 || !sharedUserRef.current) return true;
+    if (sharedConflict || isSaving || sharedSyncStatus === 'pending') return false;
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
     }
-    if (hasUserEditedRef.current && !(await saveCurrentNote(true))) return;
-    setSharedBusy(true);
-    try {
-      await signOutOfSharedNotes();
-    } catch {
-      setSharedSyncError(initialTranslateRef.current('note.sharedSyncError'));
-    } finally {
-      setSharedBusy(false);
-    }
+    return !hasUserEditedRef.current || await saveCurrentNote(true);
   };
+  useEffect(() => registerSharedSignOutGuard(() => sharedSignOutGuardRef.current()), []);
 
   const useRemoteSharedNote = () => {
     if (!sharedConflict) return;
@@ -1519,27 +1496,9 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
               >
                 {showSharedSyncNotice ? t('note.sharedSyncing') : ''}
               </span>
-              <button
-                type="button"
-                className="shrink-0 cursor-pointer rounded-lg border border-theme-border px-2 py-1 text-xs font-semibold text-heading hover:bg-theme-accent-bg disabled:cursor-wait disabled:opacity-60"
-                disabled={sharedBusy || isSaving || sharedSyncStatus === 'pending' || !!sharedConflict}
-                onClick={() => void handleSharedSignOut()}
-              >
-                {sharedBusy ? '…' : t('note.sharedSignOut')}
-              </button>
             </>
           ) : (
-            <>
-              <span className="text-xs text-info">{t('note.sharedConfigured')}</span>
-              <button
-                type="button"
-                className="shrink-0 cursor-pointer rounded-lg bg-theme-accent px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
-                disabled={sharedBusy}
-                onClick={() => void handleSharedSignIn()}
-              >
-                {sharedBusy ? '…' : t('note.sharedSignIn')}
-              </button>
-            </>
+            <span className="text-xs text-amber-300">{t('shared.connectHint')}</span>
           )}
         </div>
       )}
@@ -1773,7 +1732,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
                 ? t('note.sharedChecking')
                 : sharedUser
                   ? t('note.sharedLoading')
-                  : t('note.sharedSignIn')}
+                  : t('shared.connectHint')}
           </p>
           {sharedSyncError && <p className="text-xs text-red-300" role="alert">{sharedSyncError}</p>}
         </div>

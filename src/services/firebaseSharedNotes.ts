@@ -48,7 +48,7 @@ export const sharedNotesAuth = firebaseApp
   })
   : null;
 
-const sharedNotesDb = firebaseApp ? getFirestore(firebaseApp) : null;
+export const sharedNotesDb = firebaseApp ? getFirestore(firebaseApp) : null;
 
 export interface SharedNoteSnapshot {
   readonly content: string;
@@ -108,8 +108,25 @@ export async function signInToSharedNotes(): Promise<User> {
   return (await signInWithCredential(sharedNotesAuth, credential)).user;
 }
 
-export async function signOutOfSharedNotes(): Promise<void> {
-  if (sharedNotesAuth) await signOut(sharedNotesAuth);
+type SharedSignOutGuard = () => Promise<boolean>;
+const sharedSignOutGuards = new Set<SharedSignOutGuard>();
+
+// Cards with unsaved shared edits register a guard that saves them first; returning
+// false cancels the sign-out so no pending change is lost.
+export function registerSharedSignOutGuard(guard: SharedSignOutGuard): () => void {
+  sharedSignOutGuards.add(guard);
+  return () => {
+    sharedSignOutGuards.delete(guard);
+  };
+}
+
+export async function signOutOfSharedNotes(): Promise<boolean> {
+  if (!sharedNotesAuth) return true;
+  for (const guard of sharedSignOutGuards) {
+    if (!(await guard())) return false;
+  }
+  await signOut(sharedNotesAuth);
+  return true;
 }
 
 function sharedNoteRef(user: User) {
