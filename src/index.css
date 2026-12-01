@@ -334,6 +334,10 @@
   animation: upcoming-date-sweep 4.5s ease-in-out infinite;
 }
 
+.upcoming-date-name--delayed {
+  animation-delay: 2.2s;
+}
+
 .upcoming-date-dot {
   animation: upcoming-date-pulse 2.2s ease-in-out infinite;
 }

@@ -4,6 +4,7 @@ import type { User } from 'firebase/auth';
 import type { DateEventItem, TodoHistoryItem, TodoItem } from '../types/app';
 import { MAX_TODO_TITLE_LENGTH, storageService } from '../services/storage';
 import { refreshReminders, TODO_REMINDER_OPEN_EVENT } from '../services/reminders';
+import { todoDueTimestamp } from '../services/taskSchedule';
 import {
   AUTOMATION_FREQUENCIES,
   type CalendarAutomation,
@@ -28,9 +29,16 @@ import { useLanguage } from '../i18n';
 import { SharedTabButton } from './SharedTabButton';
 import { VisibilityToggle } from './VisibilityToggle';
 
+export interface TasksSnapshot {
+  readonly todos: readonly TodoItem[];
+  readonly concealed: boolean;
+}
+
 interface TodoListProps {
   readonly onCountChange?: (count: number) => void;
   readonly onAutomationCountChange?: (count: number) => void;
+  /** Current tasks and whether they are hidden, for the header's next-task line. */
+  readonly onTasksSnapshot?: (snapshot: TasksSnapshot) => void;
   readonly dateEvents?: readonly DateEventItem[];
   readonly dragHandle?: ReactNode;
 }
@@ -66,12 +74,6 @@ function todoTime(todo: TodoItem, locale: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-function todoDueTimestamp(todo: TodoItem): number | null {
-  if (!todo.dueDate) return null;
-  const timestamp = new Date(`${todo.dueDate}T${todo.reminderTime ?? '23:59'}:00`).getTime();
-  return Number.isNaN(timestamp) ? null : timestamp;
 }
 
 function automationOccursOn(automation: CalendarAutomation, targetKey: string): boolean {
@@ -134,7 +136,7 @@ function loadCalendarDayMeta(): Record<string, CalendarDayMeta> {
   }
 }
 
-export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = [], dragHandle }: TodoListProps) {
+export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapshot, dateEvents = [], dragHandle }: TodoListProps) {
   const { language, locale, t } = useLanguage();
   const automationLabels: Record<CalendarAutomation['frequency'], string> = {
     daily: t('automation.daily'),
@@ -356,6 +358,10 @@ export function TodoList({ onCountChange, onAutomationCountChange, dateEvents = 
   useEffect(() => {
     onCountChange?.(todos.length);
   }, [todos.length, onCountChange]);
+
+  useEffect(() => {
+    onTasksSnapshot?.({ todos, concealed: tasksConcealed });
+  }, [todos, tasksConcealed, onTasksSnapshot]);
 
   useEffect(() => {
     onAutomationCountChange?.(activeCalendarAutomations.length);

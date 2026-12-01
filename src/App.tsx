@@ -25,6 +25,7 @@ import { AppearanceSettings } from './components/AppearanceSettings';
 import { Contacts } from './components/Contacts';
 import { DateTimeDisplay } from './components/DateTimeDisplay';
 import { UpcomingDateLine } from './components/UpcomingDateLine';
+import { TaskCountLine } from './components/TaskCountLine';
 import { SharedAccountStatus } from './components/SharedAccountStatus';
 import { DateTracker } from './components/DateTracker';
 import { FloatingMediaControls, MediaControls } from './components/MediaControls';
@@ -32,7 +33,7 @@ import { PathShortcuts } from './components/PathShortcuts';
 import { QuickNote } from './components/QuickNote';
 import { ScreenshotTool } from './components/ScreenshotTool';
 import { TimeTools } from './components/TimeTools';
-import { TodoList } from './components/TodoList';
+import { TodoList, type TasksSnapshot } from './components/TodoList';
 import { BUTTON as DOCK_BUTTON, ICONS as DOCK_ICONS, TaskbarDock, type DockTab } from './components/TaskbarDock';
 import { storageService } from './services/storage';
 import { useMediaController } from './services/media';
@@ -185,6 +186,7 @@ function App() {
   const { t } = useLanguage();
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [todoCount, setTodoCount] = useState(0);
+  const [tasksSnapshot, setTasksSnapshot] = useState<TasksSnapshot | null>(null);
   const [automationCount, setAutomationCount] = useState(0);
   const [dateEvents, setDateEvents] = useState<readonly DateEventItem[]>([]);
   const [reminderBalloons, setReminderBalloons] = useState<TodoReminderBalloonDetail[]>([]);
@@ -244,7 +246,13 @@ function App() {
       setTheme(storedTheme);
     }
     void storageService.init();
-    // Load tracked dates even when the Date Tracker card is hidden; the card updates them once it mounts.
+    // Load tasks and tracked dates for the header even before their cards report them.
+    void storageService.getTodos()
+      .then((items) => {
+        setTasksSnapshot((current) => current ?? { todos: items, concealed: false });
+        setTodoCount((current) => (current > 0 ? current : items.length));
+      })
+      .catch(() => undefined);
     void storageService.getDateEvents()
       .then((items) => setDateEvents((current) => (current.length > 0 ? current : items)))
       .catch(() => undefined);
@@ -447,7 +455,7 @@ function App() {
   }
 
   return (
-    <div className={`min-h-screen [background:var(--custom-background,linear-gradient(135deg,var(--panel)_0%,var(--surface)_100%))] font-sans text-body antialiased scheme-light dark:scheme-dark ${
+    <div className={`relative min-h-screen [background:var(--custom-background,linear-gradient(135deg,var(--panel)_0%,var(--surface)_100%))] font-sans text-body antialiased scheme-light dark:scheme-dark ${
       'px-6 pt-16 pb-6'
     }`}>
       <div className="fixed top-2 right-2 z-50 flex h-10 rounded-xl border border-theme-border bg-card shadow-[var(--shadow)]">
@@ -458,9 +466,9 @@ function App() {
           <div className="absolute right-0 top-full z-[80] hidden w-[min(460px,calc(100vw-1rem))] pt-2 group-hover:block group-focus-within:block">
             <div className="relative flex h-[min(400px,calc(100vh-4rem))] flex-col overflow-hidden border border-cyan-500/60 bg-[#061117] shadow-[0_0_28px_rgba(0,194,255,0.22)]">
               <div className="absolute inset-1 border border-cyan-950/80" />
-              <div className="flex flex-1 items-center justify-center px-5 pt-5">
+              <div className="flex min-h-0 flex-1 items-center justify-center p-3">
                 <img
-                  className="h-40 w-full object-contain drop-shadow-[0_0_16px_rgba(0,194,255,0.6)]"
+                  className="size-full object-contain drop-shadow-[0_0_16px_rgba(0,194,255,0.6)]"
                   src={appIcon}
                   alt="theHUB"
                   draggable={false}
@@ -512,20 +520,23 @@ function App() {
         </button>
       </div>
 {balloons}
+      {/* Workspace label and title sit in the top bar, level with the window toolbar on the right. */}
+      <div className="absolute top-1.5 left-6 max-w-[calc(100%-17rem)] min-w-0">
+        <p
+          className="mb-0.5 truncate text-[0.7rem] font-bold tracking-[0.24em] uppercase"
+          style={{ color: workspaceLabelColor }}
+        >
+          {workspaceLabel || 'Personal workspace'}
+        </p>
+        <h1 className="truncate text-[1.7rem] leading-tight font-bold text-heading">{t('app.dashboard')}</h1>
+      </div>
       <header className="mb-6 flex items-center justify-between max-[900px]:items-start">
-        <div>
-          <p
-            className="mb-1.5 text-[0.7rem] font-bold tracking-[0.24em] uppercase"
-            style={{ color: workspaceLabelColor }}
-          >
-            {workspaceLabel || 'Personal workspace'}
-          </p>
-          <h1 className="text-[1.7rem] font-bold text-heading">{t('app.dashboard')}</h1>
-          <div className="mt-1 flex flex-col text-[0.95rem] leading-6 font-medium text-info">
-            <span>{t(todoCount === 1 ? 'app.taskCount' : 'app.tasksCount', { count: todoCount })}</span>
+        <div className="min-w-0">
+          <div className="flex flex-col text-[0.95rem] leading-6 font-medium text-info">
+            <UpcomingDateLine localEvents={dateEvents} />
+            <TaskCountLine count={todoCount} snapshot={tasksSnapshot} />
             <span>{t(automationCount === 1 ? 'app.automationCount' : 'app.automationsCount', { count: automationCount })}</span>
             <span>{t(dateEvents.length === 1 ? 'app.deadlineCount' : 'app.deadlinesCount', { count: dateEvents.length })}</span>
-            <UpcomingDateLine localEvents={dateEvents} />
           </div>
         </div>
         <div className="flex flex-col items-end gap-2">
@@ -593,6 +604,7 @@ function App() {
                       <TodoList
                         dragHandle={dragHandle}
                         onCountChange={setTodoCount}
+                        onTasksSnapshot={setTasksSnapshot}
                         onAutomationCountChange={setAutomationCount}
                         dateEvents={dateEvents}
                       />
