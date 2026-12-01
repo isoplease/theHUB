@@ -6,14 +6,18 @@ import {
   type Options,
 } from '@tauri-apps/plugin-notification';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import type { TodoItem } from '../types/app';
+import type { DateEventItem, TodoItem } from '../types/app';
 import { storageService } from './storage';
 import { translateStored } from '../i18n';
-import { getUpcomingMinuteReminder } from './reminderSchedule';
+import { getReminderDayWindow, getUpcomingMinuteReminder } from './reminderSchedule';
+import { subscribeToSharedDateEvents } from './firebaseSharedDates';
+import { listenForSharedNotesAuth } from './firebaseSharedNotes';
 
 const HISTORY_KEY = 'todo-reminder-history-v1';
 const DAY_MS = 86_400_000;
-const MILESTONES = new Set([30, 21, 14, 7, 3, 2, 1]);
+const HISTORY_RETENTION_MS = 120 * DAY_MS;
+const DATE_REMINDER_TIME = '09:00';
+const SUMMARY_NAME_LIMIT = 3;
 
 export const TODO_REMINDER_OPEN_EVENT = 'todo-reminder-open';
 export const TODO_REMINDER_BALLOON_EVENT = 'todo-reminder-balloon';
@@ -25,7 +29,19 @@ export interface TodoReminderBalloonDetail {
   dueDate: string;
 }
 
+interface PendingReminder {
+  readonly historyKey: string;
+  readonly title: string;
+  readonly body: string;
+  readonly name: string;
+  readonly dueDate: string;
+  readonly todoId?: number;
+}
+
 type ReminderHistory = Record<string, string>;
+
+// Shared ("Ortak") Date Tracker entries, kept current while the Google account is connected.
+let sharedDateEvents: readonly DateEventItem[] = [];
 
 function isTauri(): boolean {
   return '__TAURI_INTERNALS__' in window;
@@ -38,12 +54,31 @@ function localDateKey(date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+function daysBetween(todayKey: string, dateKey: string): number {
+  const today = new Date(`${todayKey}T00:00:00`).getTime();
+  const due = new Date(`${dateKey}T00:00:00`).getTime();
+  return Math.round((due - today) / DAY_MS);
+}
+
 function readHistory(): ReminderHistory {
   try {
-    return JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as ReminderHistory;
+    const stored = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as unknown;
+    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored as ReminderHistory : {};
   } catch {
     return {};
   }
+}
+
+function pruneHistory(history: ReminderHistory, now: number): boolean {
+  let changed = false;
+  for (const [key, sentAt] of Object.entries(history)) {
+    const timestamp = Date.parse(sentAt);
+    if (Number.isNaN(timestamp) || now - timestamp > HISTORY_RETENTION_MS) {
+      delete history[key];
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 async function openTodoFromNotification(options: Options): Promise<void> {
@@ -59,35 +94,83 @@ async function openTodoFromNotification(options: Options): Promise<void> {
   await appWindow.setFocus();
 }
 
-function notificationText(todo: TodoItem, daysUntil: number): { title: string; body: string } {
+function dayText(name: string, daysUntil: number): { title: string; body: string } {
   if (daysUntil < 0) {
     return {
       title: translateStored('reminder.overdueTitle'),
       body: translateStored(
         Math.abs(daysUntil) === 1 ? 'reminder.overdueBodyOne' : 'reminder.overdueBody',
-        { name: todo.title, days: Math.abs(daysUntil) },
+        { name, days: Math.abs(daysUntil) },
       ),
     };
   }
   if (daysUntil === 0) {
     return {
       title: translateStored('reminder.todayTitle'),
-      body: translateStored('reminder.todayBody', { name: todo.title }),
+      body: translateStored('reminder.todayBody', { name }),
     };
   }
   return {
     title: translateStored('reminder.upcomingTitle'),
     body: translateStored(daysUntil === 1 ? 'reminder.upcomingBodyOne' : 'reminder.upcomingBody', {
-      name: todo.title,
+      name,
       days: daysUntil,
     }),
   };
 }
 
-function minuteNotificationText(todo: TodoItem, minutes: number): { title: string; body: string } {
+function taskReminder(todo: TodoItem, now: Date, todayKey: string): PendingReminder | null {
+  if (todo.completed || !todo.dueDate) return null;
+  const daysUntil = daysBetween(todayKey, todo.dueDate);
+  const base = { name: todo.title, dueDate: todo.dueDate, todoId: todo.id };
+
+  if (daysUntil === 0 && todo.reminderTime) {
+    const dueTimestamp = new Date(`${todo.dueDate}T${todo.reminderTime}:00`).getTime();
+    const minutes = getUpcomingMinuteReminder(now.getTime(), dueTimestamp);
+    if (minutes) {
+      return {
+        ...base,
+        historyKey: `${todo.id}:${todo.dueDate}:minutes:${minutes}`,
+        title: translateStored('reminder.upcomingTitle'),
+        body: translateStored('reminder.upcomingMinutesBody', { name: todo.title, minutes }),
+      };
+    }
+  }
+
+  if (daysUntil < 0) {
+    // Overdue: one reminder in total, not a new one every day.
+    return { ...base, historyKey: `${todo.id}:${todo.dueDate}:overdue`, ...dayText(todo.title, daysUntil) };
+  }
+  // Day reminders appear from the task's own time of day (09:00 when it has none).
+  if (now < new Date(`${todayKey}T${todo.reminderTime ?? DATE_REMINDER_TIME}:00`)) return null;
+  if (daysUntil === 0) {
+    if (todo.reminderTime) return null; // Tasks with a time get the 30/10/5-minute reminders instead.
+    return { ...base, historyKey: `${todo.id}:${todo.dueDate}:today`, ...dayText(todo.title, 0) };
+  }
+  const dayWindow = getReminderDayWindow(daysUntil);
+  if (!dayWindow) return null;
+  return { ...base, historyKey: `${todo.id}:${todo.dueDate}:window:${dayWindow}`, ...dayText(todo.title, daysUntil) };
+}
+
+function dateReminder(event: DateEventItem, now: Date, todayKey: string): PendingReminder | null {
+  if (event.indefinite) return null;
+  const daysUntil = daysBetween(todayKey, event.date);
+  if (daysUntil < 0 || now < new Date(`${todayKey}T${DATE_REMINDER_TIME}:00`)) return null;
+  const stage = daysUntil === 0 ? 'today' : getReminderDayWindow(daysUntil);
+  if (!stage) return null;
+  const title = translateStored(daysUntil === 0 ? 'reminder.dateTodayTitle' : 'reminder.dateUpcomingTitle');
+  const body = daysUntil === 0
+    ? translateStored('reminder.dateTodayBody', { name: event.title })
+    : translateStored(daysUntil === 1 ? 'reminder.upcomingBodyOne' : 'reminder.upcomingBody', {
+      name: event.title,
+      days: daysUntil,
+    });
   return {
-    title: translateStored('reminder.upcomingTitle'),
-    body: translateStored('reminder.upcomingMinutesBody', { name: todo.title, minutes }),
+    historyKey: `date:${event.id}:${event.date}:${stage}`,
+    title,
+    body,
+    name: event.title,
+    dueDate: event.date,
   };
 }
 
@@ -96,57 +179,58 @@ async function ensurePermission(): Promise<boolean> {
   return (await requestPermission()) === 'granted';
 }
 
+function notify(reminders: readonly PendingReminder[]): void {
+  const first = reminders[0];
+  if (reminders.length === 1) {
+    sendNotification({
+      title: first.title,
+      body: first.body,
+      autoCancel: true,
+      extra: { todoId: first.todoId, dueDate: first.dueDate },
+    });
+    return;
+  }
+  // Several reminders at once (for example after the PC was off): one summary notification.
+  const names = reminders.slice(0, SUMMARY_NAME_LIMIT).map((item) => `“${item.name}”`).join(', ');
+  const more = reminders.length - SUMMARY_NAME_LIMIT;
+  sendNotification({
+    title: translateStored('reminder.summaryTitle', { count: reminders.length }),
+    body: more > 0 ? translateStored('reminder.summaryBodyMore', { names, count: more }) : names,
+    autoCancel: true,
+    extra: { dueDate: first.dueDate },
+  });
+}
+
 async function checkReminders(): Promise<void> {
   if (!isTauri() || !(await ensurePermission())) return;
 
   const now = new Date();
   const todayKey = localDateKey(now);
-  const today = new Date(`${todayKey}T00:00:00`);
   const history = readHistory();
-  const todos = await storageService.getTodos();
-  let changed = false;
+  let changed = pruneHistory(history, now.getTime());
+  const [todos, localDateEvents] = await Promise.all([
+    storageService.getTodos(),
+    storageService.getDateEvents().catch(() => [] as DateEventItem[]),
+  ]);
 
-  for (const todo of todos) {
-    if (todo.completed || !todo.dueDate) continue;
+  const dateEvents = new Map<string, DateEventItem>();
+  for (const event of [...localDateEvents, ...sharedDateEvents]) {
+    if (!dateEvents.has(event.id)) dateEvents.set(event.id, event);
+  }
+  const candidates = [
+    ...todos.map((todo) => taskReminder(todo, now, todayKey)),
+    ...[...dateEvents.values()].map((event) => dateReminder(event, now, todayKey)),
+  ];
+  const pending = candidates.filter((item): item is PendingReminder => item !== null && !history[item.historyKey]);
 
-    const due = new Date(`${todo.dueDate}T00:00:00`);
-    const daysUntil = Math.round((due.getTime() - today.getTime()) / DAY_MS);
-    let stage: string;
-    let message: { title: string; body: string };
-    if (daysUntil === 0 && todo.reminderTime) {
-      const dueTimestamp = new Date(`${todo.dueDate}T${todo.reminderTime}:00`).getTime();
-      const minuteStage = getUpcomingMinuteReminder(now.getTime(), dueTimestamp);
-      if (!minuteStage) continue;
-      stage = `minutes:${minuteStage}`;
-      message = minuteNotificationText(todo, minuteStage);
-    } else {
-      const reminderTime = todo.reminderTime ?? '09:00';
-      const timeReached = now >= new Date(`${todayKey}T${reminderTime}:00`);
-      const shouldNotify = daysUntil < 0
-        || (timeReached && (daysUntil === 0 || MILESTONES.has(daysUntil)));
-      if (!shouldNotify) continue;
-      stage = daysUntil < 0 ? `overdue:${todayKey}` : `days:${daysUntil}`;
-      message = notificationText(todo, daysUntil);
+  if (pending.length > 0) {
+    notify(pending);
+    for (const reminder of pending) {
+      window.dispatchEvent(new CustomEvent<TodoReminderBalloonDetail>(TODO_REMINDER_BALLOON_EVENT, {
+        detail: { id: reminder.historyKey, title: reminder.title, task: reminder.name, dueDate: reminder.dueDate },
+      }));
+      history[reminder.historyKey] = now.toISOString();
     }
-
-    const historyKey = `${todo.id}:${todo.dueDate}:${stage}`;
-    if (history[historyKey]) continue;
-
-    sendNotification({
-      id: Math.abs((todo.id + daysUntil * 101) % 2_147_483_647),
-      ...message,
-      autoCancel: true,
-      extra: { todoId: todo.id, dueDate: todo.dueDate },
-    });
-    window.dispatchEvent(new CustomEvent<TodoReminderBalloonDetail>(TODO_REMINDER_BALLOON_EVENT, {
-      detail: {
-        id: historyKey,
-        title: message.title,
-        task: todo.title,
-        dueDate: todo.dueDate,
-      },
-    }));
-    history[historyKey] = new Date().toISOString();
     changed = true;
   }
 
@@ -168,10 +252,31 @@ export async function startReminderService(): Promise<() => void> {
   const refresh = () => void checkReminders();
   window.addEventListener('todo-reminders-changed', refresh);
 
+  let unsubscribeSharedDates: (() => void) | undefined;
+  const unsubscribeAuth = listenForSharedNotesAuth((user) => {
+    unsubscribeSharedDates?.();
+    unsubscribeSharedDates = undefined;
+    sharedDateEvents = [];
+    if (!user) return;
+    unsubscribeSharedDates = subscribeToSharedDateEvents(
+      user,
+      (events) => {
+        sharedDateEvents = events;
+        refresh();
+      },
+      () => {
+        sharedDateEvents = [];
+      },
+    );
+  });
+
   return () => {
     window.clearInterval(interval);
     window.removeEventListener('todo-reminders-changed', refresh);
     actionListener?.unregister();
+    unsubscribeAuth?.();
+    unsubscribeSharedDates?.();
+    sharedDateEvents = [];
   };
 }
 
