@@ -183,18 +183,42 @@ function validateNode(node: MathNode): void {
       throw new CalculatorError('unsupportedOperation');
     }
 
-    if (operatorNode.op === '!') {
-      const value = readStaticNumber(operatorNode.args[0]);
-      if (value === null || !Number.isInteger(value) || value < 0 || value > 500) {
-        throw new CalculatorError('factorialRange');
-      }
-    }
+  }
+}
 
-    if (operatorNode.op === '^') {
-      const exponent = readStaticNumber(operatorNode.args[1]);
-      if (exponent === null || Math.abs(exponent) > 10_000) {
-        throw new CalculatorError('powerTooLarge');
-      }
+// Second pass, after every node passed validateNode: limit factorials and powers.
+// Values are read statically where possible, otherwise by evaluating the
+// (already validated) sub-expression, so 2^sqrt(2) and sqrt(9)! work too.
+function readBoundedValue(node: MathNode | undefined, scope: Map<string, unknown>): number | null {
+  const value = readStaticNumber(node);
+  if (value !== null || !node) return value;
+  try {
+    const evaluated = Number(math.format(node.evaluate(scope), { notation: 'fixed', precision: 20 }));
+    return Number.isFinite(evaluated) ? evaluated : null;
+  } catch (error) {
+    if (error instanceof CalculatorError) throw error;
+    return null;
+  }
+}
+
+function checkLimits(node: MathNode, scope: Map<string, unknown>): void {
+  if (node.type !== 'OperatorNode') return;
+  const operatorNode = node as OperatorNode;
+  if (operatorNode.op === '!') {
+    // "5!!" is ambiguous (double factorial or (5!)!), so it is refused; "(5!)!" is fine.
+    const operand = operatorNode.args[0];
+    if (operand?.type === 'OperatorNode' && (operand as OperatorNode).op === '!') {
+      throw new CalculatorError('factorialRange');
+    }
+    const value = readBoundedValue(operand, scope);
+    if (value === null || !Number.isInteger(value) || value < 0 || value > 500) {
+      throw new CalculatorError('factorialRange');
+    }
+  }
+  if (operatorNode.op === '^') {
+    const exponent = readBoundedValue(operatorNode.args[1], scope);
+    if (exponent === null || Math.abs(exponent) > 10_000) {
+      throw new CalculatorError('powerTooLarge');
     }
   }
 }
@@ -277,10 +301,12 @@ export function evaluateCalculatorExpression(expression: string, angleMode: Angl
     throw new CalculatorError('incompleteExpression');
   }
   node.traverse((child) => validateNode(child));
+  const scope = angleMode === 'DEG' ? buildDegreeScope() : buildRadianScope();
+  node.traverse((child) => checkLimits(child, scope));
 
   let value: unknown;
   try {
-    value = node.evaluate(angleMode === 'DEG' ? buildDegreeScope() : buildRadianScope());
+    value = node.evaluate(scope);
   } catch (error) {
     if (error instanceof CalculatorError) throw error;
     throw new CalculatorError('calculationFailed');
