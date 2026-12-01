@@ -531,7 +531,8 @@ function App() {
         <h1 className="truncate text-[1.7rem] leading-tight font-bold text-heading">{t('app.dashboard')}</h1>
       </div>
       <header className="mb-6 flex items-center justify-between max-[900px]:items-start">
-        <div className="min-w-0">
+        {/* A small gap under the top-bar title. */}
+        <div className="mt-5 min-w-0 self-start">
           <div className="flex flex-col text-[0.95rem] leading-6 font-medium text-info">
             <UpcomingDateLine localEvents={dateEvents} />
             <TaskCountLine count={todoCount} snapshot={tasksSnapshot} />
