@@ -205,7 +205,12 @@ function checkLimits(node: MathNode, scope: Map<string, unknown>): void {
   if (node.type !== 'OperatorNode') return;
   const operatorNode = node as OperatorNode;
   if (operatorNode.op === '!') {
-    const value = readBoundedValue(operatorNode.args[0], scope);
+    // "5!!" is ambiguous (double factorial or (5!)!), so it is refused; "(5!)!" is fine.
+    const operand = operatorNode.args[0];
+    if (operand?.type === 'OperatorNode' && (operand as OperatorNode).op === '!') {
+      throw new CalculatorError('factorialRange');
+    }
+    const value = readBoundedValue(operand, scope);
     if (value === null || !Number.isInteger(value) || value < 0 || value > 500) {
       throw new CalculatorError('factorialRange');
     }

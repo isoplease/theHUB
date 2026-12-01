@@ -56,6 +56,7 @@ test('geçersiz ve riskli ifadeleri reddeder', () => {
 test('üssü veya faktöriyeli hesaplanan ifadeler de çalışır, sınırlar korunur', () => {
   assert.equal(result('2^sqrt(4)'), '4');
   assert.equal(result('sqrt(9)!'), '6');
+  assert.equal(result('(3!)!'), '720');
   assert.throws(() => result('2^sqrt(100000000000)'), CalculatorError);
   assert.throws(() => result('sqrt(2)!'), CalculatorError);
 });
