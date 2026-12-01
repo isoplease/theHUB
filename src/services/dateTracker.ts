@@ -96,3 +96,28 @@ export function sanitizeDateEvents(value: unknown, maxTitleLength: number): Date
   }
   return result;
 }
+
+export interface UpcomingDateEvent {
+  readonly event: DateEventItem;
+  readonly daysLeft: number;
+}
+
+// The nearest dated (not indefinite) event that is today or later; ties keep the
+// earlier-created one. Used by the header's "upcoming date" line.
+export function nearestUpcomingDateEvent(
+  events: readonly DateEventItem[],
+  today = new Date(),
+): UpcomingDateEvent | null {
+  let nearest: UpcomingDateEvent | null = null;
+  for (const event of events) {
+    if (event.indefinite) continue;
+    const daysLeft = calendarDaysRemaining(event.date, today);
+    if (Number.isNaN(daysLeft) || daysLeft < 0) continue;
+    if (!nearest
+      || daysLeft < nearest.daysLeft
+      || (daysLeft === nearest.daysLeft && event.createdAt < nearest.event.createdAt)) {
+      nearest = { event, daysLeft };
+    }
+  }
+  return nearest;
+}

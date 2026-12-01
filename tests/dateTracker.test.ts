@@ -8,6 +8,7 @@ import {
   isValidDateKey,
   localDateKey,
   MAX_SHARED_DATE_EVENTS,
+  nearestUpcomingDateEvent,
   sanitizeDateEvents,
   sortTrackedDateEvents,
 } from '../src/services/dateTracker.ts';
@@ -98,4 +99,23 @@ test('ortak listeden gelen bozuk veya fazla kayıtları ayıklar', () => {
 
   const many = Array.from({ length: MAX_SHARED_DATE_EVENTS + 5 }, (_, index) => ({ ...valid, id: `id-${index}` }));
   assert.equal(sanitizeDateEvents(many, 120).length, MAX_SHARED_DATE_EVENTS);
+});
+
+test('en yakın gelecek tarihi seçer, geçmiş ve süresiz kayıtları atlar', () => {
+  const base = { format: 'dmy' as const, createdAt: '2026-11-01T00:00:00.000Z' };
+  const events: DateEventItem[] = [
+    { ...base, id: 'past', title: 'Geçti', date: '2026-11-30' },
+    { ...base, id: 'far', title: 'Uzak', date: '2027-01-10' },
+    { ...base, id: 'near', title: 'Yakın', date: '2026-12-04' },
+    { ...base, id: 'inf', title: 'Süresiz', date: '2026-12-01', indefinite: true },
+    { ...base, id: 'near-later', title: 'Aynı gün sonra eklendi', date: '2026-12-04', createdAt: '2026-11-20T00:00:00.000Z' },
+  ];
+  const today = new Date('2026-12-01T12:00:00');
+  assert.deepEqual(nearestUpcomingDateEvent(events, today), { event: events[2], daysLeft: 3 });
+  assert.equal(
+    nearestUpcomingDateEvent([{ ...base, id: 't', title: 'Bugün', date: '2026-12-01' }], today)?.daysLeft,
+    0,
+  );
+  assert.equal(nearestUpcomingDateEvent([events[0], events[3]], today), null);
+  assert.equal(nearestUpcomingDateEvent([], today), null);
 });

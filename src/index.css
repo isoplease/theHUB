@@ -317,7 +317,63 @@
     row-gap: 0.4rem;
   }
 }
+/* Header "upcoming date": a soft light sweep across the event name. */
+.upcoming-date-name {
+  background-image: linear-gradient(
+    100deg,
+    var(--color-heading) 0%,
+    var(--color-heading) 38%,
+    #fcd34d 50%,
+    var(--color-heading) 62%,
+    var(--color-heading) 100%
+  );
+  background-size: 250% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: upcoming-date-sweep 4.5s ease-in-out infinite;
+}
+
+.upcoming-date-dot {
+  animation: upcoming-date-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes upcoming-date-sweep {
+  0%,
+  35% {
+    background-position: 100% 0;
+  }
+
+  75%,
+  100% {
+    background-position: 0% 0;
+  }
+}
+
+@keyframes upcoming-date-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .upcoming-date-name {
+    animation: none;
+    background: none;
+    color: var(--color-heading);
+  }
+
+  .upcoming-date-dot {
+    animation: none;
+  }
+
   .note-save-unsaved,
   .reminder-balloon-alert {
     animation: none;
