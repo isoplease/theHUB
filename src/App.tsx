@@ -182,6 +182,9 @@ function isTauri(): boolean {
   return '__TAURI_INTERNALS__' in window;
 }
 
+// The reminder box lists at most this many entries (newest kept).
+const MAX_REMINDER_BALLOONS = 12;
+
 function App() {
   const { t } = useLanguage();
   const [theme, setTheme] = useState<ThemeMode>('dark');
@@ -233,7 +236,9 @@ function App() {
       const detail = (event as CustomEvent<TodoReminderBalloonDetail>).detail;
       if (!detail?.id || !detail.task) return;
       setReminderBalloons((current) => (
-        current.some((balloon) => balloon.id === detail.id) ? current : [...current, detail]
+        current.some((balloon) => balloon.id === detail.id)
+          ? current
+          : [...current, detail].slice(-MAX_REMINDER_BALLOONS)
       ));
     };
     window.addEventListener(TODO_REMINDER_BALLOON_EVENT, showReminderBalloon);
@@ -417,27 +422,51 @@ function App() {
       className={`pointer-events-none fixed right-4 z-[70] flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 ${taskbarMode ? 'bottom-20' : 'top-16'}`}
       aria-live="polite"
     >
-      {reminderBalloons.map((balloon) => (
+      {/* All reminders share one box instead of piling up as separate boxes. */}
+      {reminderBalloons.length > 0 && (
         <aside
-          key={balloon.id}
-          className="reminder-balloon-alert pointer-events-auto relative overflow-hidden rounded-2xl border bg-card p-4 pr-11 before:absolute before:top-0 before:bottom-0 before:left-0 before:w-1 before:bg-red-400"
+          className="reminder-balloon-alert pointer-events-auto relative overflow-hidden rounded-2xl border bg-card p-4 pr-11"
           role="status"
         >
-          <p className="text-xs font-bold tracking-[0.12em] text-info uppercase">{balloon.title}</p>
-          <p className="mt-1.5 break-words text-sm leading-5 font-semibold text-heading">{balloon.task}</p>
+          <p className="text-xs font-bold tracking-[0.12em] text-info uppercase">
+            {reminderBalloons.length === 1
+              ? reminderBalloons[0].title
+              : t('reminder.balloonTitle', { count: reminderBalloons.length })}
+          </p>
+          {reminderBalloons.length === 1 ? (
+            <p className="mt-1.5 break-words text-sm leading-5 font-semibold text-heading">{reminderBalloons[0].task}</p>
+          ) : (
+            <ul className="mt-2 flex max-h-56 list-none flex-col gap-1.5 overflow-y-auto p-0">
+              {reminderBalloons.map((balloon) => (
+                <li key={balloon.id} className="group/item flex items-start gap-2 rounded-lg px-1 py-0.5 hover:bg-red-400/5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[0.65rem] font-semibold tracking-[0.08em] text-info uppercase">{balloon.title}</p>
+                    <p className="break-words text-sm leading-5 font-semibold text-heading">{balloon.task}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="mt-0.5 grid size-5 shrink-0 cursor-pointer place-items-center rounded text-sm leading-none text-red-200 opacity-60 transition-opacity group-hover/item:opacity-100 hover:bg-red-400/10 hover:text-white focus-visible:opacity-100"
+                    aria-label={t('common.close')}
+                    title={t('common.close')}
+                    onClick={() => setReminderBalloons((current) => current.filter((item) => item.id !== balloon.id))}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <button
             type="button"
             className="reminder-balloon-close absolute top-2.5 right-2.5 grid size-7 cursor-pointer place-items-center rounded-lg border bg-transparent text-lg leading-none text-red-200 transition-colors hover:bg-red-400/10 hover:text-white"
-            aria-label={t('common.close')}
-            title={t('common.close')}
-            onClick={() => {
-              setReminderBalloons((current) => current.filter((item) => item.id !== balloon.id));
-            }}
+            aria-label={reminderBalloons.length > 1 ? t('reminder.dismissAll') : t('common.close')}
+            title={reminderBalloons.length > 1 ? t('reminder.dismissAll') : t('common.close')}
+            onClick={() => setReminderBalloons([])}
           >
             ×
           </button>
         </aside>
-      ))}
+      )}
     </div>
   );
 

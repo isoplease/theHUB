@@ -52,3 +52,20 @@ test('geçersiz ve riskli ifadeleri reddeder', () => {
   assert.throws(() => result('2^10001'), CalculatorError);
   assert.throws(() => result('2^(10001)'), CalculatorError);
 });
+
+test('üssü veya faktöriyeli hesaplanan ifadeler de çalışır, sınırlar korunur', () => {
+  assert.equal(result('2^sqrt(4)'), '4');
+  assert.equal(result('sqrt(9)!'), '6');
+  assert.equal(result('(3!)!'), '720');
+  assert.throws(() => result('2^sqrt(100000000000)'), CalculatorError);
+  assert.throws(() => result('sqrt(2)!'), CalculatorError);
+});
+
+test('Windows yüzdesi ve son işlem tekrarı için üretilen ifadeleri hesaplar', () => {
+  assert.equal(result('200+(200*10/100)'), '220');
+  assert.equal(result('50*(10/100)'), '5');
+  assert.equal(result('(25/100)^2'), '0.0625');
+  assert.equal(result('8+3'), '11');
+  assert.equal(result('5+(-3)'), '2');
+  assert.equal(result('1.5e+60*2'), '3e+60');
+});
