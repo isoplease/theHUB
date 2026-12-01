@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'react-qr-code';
 import type { ThemeMode } from '../types/app';
 import { useLanguage } from '../i18n';
@@ -92,6 +92,25 @@ export function AppearanceSettings({
 }: AppearanceSettingsProps) {
   const { language, setLanguage, t } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Close the panel on a click outside it or on Escape, not only with the ⚙ button.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && containerRef.current?.contains(event.target)) return;
+      setIsOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [isOpen]);
   const [colors, setColors] = useState<CustomColors>(() => {
     try {
       const stored = window.localStorage.getItem(STORAGE_KEY);
@@ -126,7 +145,7 @@ export function AppearanceSettings({
   };
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <button
         type="button"
         className="grid size-[42px] cursor-pointer place-items-center rounded-xl border border-theme-border bg-card p-0 text-[1.3rem] leading-none font-semibold text-heading transition-transform duration-150 hover:-translate-y-px"
