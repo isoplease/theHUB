@@ -1121,6 +1121,20 @@ fn start_horus_taskbar_sync(app: tauri::AppHandle) {
 
 /// Ilk acilista pencereyi birincil ekranin calisma alaninin sag kenarina,
 /// tam yukseklikte yaslar (Windows Notes benzeri yan panel).
+/// Width of the main window docked at the right edge of the work area.
+/// The medium size never takes more than a third of the work area, so it fits
+/// next to a window snapped to the left two thirds (Windows 2/3 + 1/3 layout)
+/// without overlapping; it never gets narrower than the small size.
+fn docked_width(work_width: i32, scale_factor: f64, size_factor: f64) -> i32 {
+    let work_width = work_width.max(1);
+    let mut width = 700.0 * size_factor * scale_factor;
+    if (size_factor - 1.0).abs() < f64::EPSILON {
+        let small = 700.0 * 0.8 * scale_factor;
+        width = width.min((f64::from(work_width) / 3.0).floor()).max(small);
+    }
+    (width.round() as i32).min(work_width).max(1)
+}
+
 fn default_dock_state(
     scale_factor: f64,
     taskbar: bool,
@@ -1157,7 +1171,7 @@ fn default_dock_state(
                 height: height as u32,
             });
         }
-        let width = ((700.0 * size_factor * scale_factor).round() as i32).min(right - left).max(1);
+        let width = docked_width(right - left, scale_factor, size_factor);
         return Some(SavedWindowState {
             x: right - width,
             y: top,
@@ -2415,6 +2429,17 @@ fn main() {
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn medium_docked_width_fits_one_third_of_the_work_area() {
+        assert_eq!(docked_width(1920, 1.0, 1.0), 640); // 1080p at 100%: fits next to a 2/3 window
+        assert_eq!(docked_width(2560, 1.0, 1.0), 700); // a third is wider than 700: unchanged
+        assert_eq!(docked_width(2560, 1.25, 1.0), 853); // 1440p at 125%
+        assert_eq!(docked_width(1366, 1.0, 1.0), 560); // never narrower than the small size
+        assert_eq!(docked_width(1920, 1.0, 0.8), 560); // small unchanged
+        assert_eq!(docked_width(1920, 1.0, 1.25), 875); // large unchanged
+        assert_eq!(docked_width(500, 1.0, 1.25), 500); // clamped to the work area
+    }
 
     #[test]
     fn windows_media_session_can_be_queried_without_a_player() {
