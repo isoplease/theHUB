@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { invokeWhenReady } from './services/ready';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
@@ -30,7 +31,7 @@ import { SharedAccountStatus } from './components/SharedAccountStatus';
 import { DateTracker } from './components/DateTracker';
 import { FloatingMediaControls, MediaControls } from './components/MediaControls';
 import { PathShortcuts } from './components/PathShortcuts';
-import { QuickNote } from './components/QuickNote';
+import { QUICK_NOTE_CAPTURE_EVENT, QuickNote } from './components/QuickNote';
 import { ScreenshotTool } from './components/ScreenshotTool';
 import { TimeTools } from './components/TimeTools';
 import { TodoList, type TasksSnapshot } from './components/TodoList';
@@ -303,6 +304,46 @@ function App() {
       void invoke('close_panel').catch(() => undefined);
     }
   };
+
+  // Ctrl+F12 (registered in Rust), when it brings theHUB forward: write into Quick Note I. The card in this window
+  // is used when it is shown; in taskbar mode or with the card hidden, the notes panel
+  // opens and is asked until it confirms (a newly created panel needs a moment).
+  const openDockTabRef = useRef(openDockTab);
+  openDockTabRef.current = openDockTab;
+  const notesCardShown = !taskbarMode && cardVisibility.notes;
+  useEffect(() => {
+    if (!isTauri()) return undefined;
+    let retryTimer: number | null = null;
+    let confirmed = false;
+    // Window-scoped listeners: they hear only events sent to this window, not the
+    // ones this window sends to the panel.
+    const thisWindow = getCurrentWebviewWindow();
+    const stopAck = thisWindow.listen('quick-note-capture-ack', () => {
+      confirmed = true;
+    });
+    const stop = thisWindow.listen('quick-note-capture', () => {
+      if (notesCardShown) {
+        window.dispatchEvent(new Event(QUICK_NOTE_CAPTURE_EVENT));
+        return;
+      }
+      openDockTabRef.current('notes');
+      confirmed = false;
+      let attempts = 0;
+      const ask = () => {
+        if (confirmed || attempts >= 12) return;
+        attempts += 1;
+        void emitTo('panel', 'quick-note-capture').catch(() => undefined);
+        retryTimer = window.setTimeout(ask, 250);
+      };
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      ask();
+    });
+    return () => {
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      void stop.then((dispose) => dispose());
+      void stopAck.then((dispose) => dispose());
+    };
+  }, [notesCardShown]);
 
   useEffect(() => {
     if (!isTauri()) return undefined;

@@ -766,9 +766,10 @@ fn taskbar_mode() -> bool {
     TASKBAR_MODE.load(Ordering::Acquire)
 }
 
-fn toggle_main_window(app: &tauri::AppHandle) {
+/// Returns true when the window was brought forward (false when it was hidden).
+fn toggle_main_window(app: &tauri::AppHandle) -> bool {
     let Some(window) = app.get_webview_window("main") else {
-        return;
+        return false;
     };
     let should_hide = should_hide_main_window(
         window.is_visible().unwrap_or(false),
@@ -777,8 +778,10 @@ fn toggle_main_window(app: &tauri::AppHandle) {
     );
     if should_hide && !taskbar_mode() {
         let _ = window.hide();
+        false
     } else {
         bring_main_window_to_front(app);
+        true
     }
 }
 
@@ -798,6 +801,13 @@ fn show_window_shortcut() -> Shortcut {
 #[cfg(target_os = "windows")]
 fn text_grab_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyX)
+}
+
+/// After Ctrl+F12 brings theHUB forward, the frontend puts the cursor at the end of
+/// Quick Note I (in taskbar mode it opens the notes panel for that).
+fn start_quick_note_capture(app: &tauri::AppHandle) {
+    use tauri::Emitter;
+    let _ = app.emit_to("main", "quick-note-capture", ());
 }
 
 fn is_show_window_shortcut(shortcut: &Shortcut) -> bool {
@@ -2149,7 +2159,9 @@ fn main() {
                         return;
                     }
                     if is_show_window_shortcut(shortcut) {
-                        toggle_main_window(app);
+                        if toggle_main_window(app) {
+                            start_quick_note_capture(app);
+                        }
                     } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyX) {
                         #[cfg(target_os = "windows")]
                         {
