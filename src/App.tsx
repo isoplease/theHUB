@@ -305,7 +305,7 @@ function App() {
     }
   };
 
-  // Ctrl+Alt+N (registered in Rust): write into Quick Note I. The card in this window
+  // Ctrl+F12 (registered in Rust), when it brings theHUB forward: write into Quick Note I. The card in this window
   // is used when it is shown; in taskbar mode or with the card hidden, the notes panel
   // opens and is asked until it confirms (a newly created panel needs a moment).
   const openDockTabRef = useRef(openDockTab);

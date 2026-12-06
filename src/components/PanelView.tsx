@@ -46,7 +46,7 @@ export function PanelView() {
   }, []);
 
   useEffect(() => {
-    // Ctrl+Alt+N while the notes panel is used: show notes, focus this window and
+    // Ctrl+F12 in taskbar mode (or with the Quick Note card hidden): show notes, focus this window and
     // confirm to the main window so it stops asking.
     // Only events sent to the panel window (not the main window's own event).
     const stop = getCurrentWebviewWindow().listen('quick-note-capture', () => {

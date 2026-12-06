@@ -31,7 +31,7 @@ const NOTE_HEIGHT_KEY = 'dashboard-quick-note-height-v1';
 const CONCEALED_NOTE_LINES_KEY = 'dashboard-quick-note-concealed-lines-v1';
 const ACTIVE_NOTE_WORKSPACE_KEY = 'dashboard-quick-note-active-workspace-v1';
 
-/** Window event (Ctrl+Alt+N): open workspace I and put the cursor on a new line at its end. */
+/** Window event (Ctrl+F12 when theHUB comes forward): open workspace I and put the cursor on a new line at its end. */
 export const QUICK_NOTE_CAPTURE_EVENT = 'quick-note-capture';
 // Set when the capture needs another workspace or the note is still loading;
 // workspace I takes it over once its note is on screen.
@@ -1334,7 +1334,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   const changeWorkspaceRef = useRef(changeWorkspace);
   changeWorkspaceRef.current = changeWorkspace;
 
-  // Ctrl+Alt+N: show the note, place the cursor at the very end and start a new
+  // Ctrl+F12: show the note, place the cursor at the very end and start a new
   // line when the last one has text, so repeated presses do not stack empty lines.
   const focusForCapture = useCallback(() => {
     setNoteConcealed(false);
