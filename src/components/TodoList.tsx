@@ -10,6 +10,9 @@ import {
   type CalendarAutomation,
   type CalendarDayMeta,
   MAX_AUTOMATION_NAME_LENGTH,
+  automationOccursOn,
+  CALENDAR_AUTOMATIONS_KEY,
+  loadCalendarAutomations,
   MAX_DAY_NOTE_LENGTH,
   normalizeCalendarDayMeta,
 } from '../services/calendar';
@@ -51,7 +54,6 @@ interface TodoHistoryViewItem {
   source: 'archive' | 'todo';
 }
 
-const CALENDAR_AUTOMATIONS_KEY = 'calendar-automations-v1';
 const CALENDAR_DAY_META_KEY = 'calendar-day-meta-v1';
 const SHARED_DAY_META_SAVE_DELAY_MS = 700;
 const VISIBLE_AUTOMATION_FREQUENCIES = AUTOMATION_FREQUENCIES.filter(
@@ -74,45 +76,6 @@ function todoTime(todo: TodoItem, locale: string): string {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-function automationOccursOn(automation: CalendarAutomation, targetKey: string): boolean {
-  if (targetKey < automation.startDate) return false;
-  const start = new Date(`${automation.startDate}T12:00:00`);
-  const target = new Date(`${targetKey}T12:00:00`);
-  const isStartMonth = target.getFullYear() === start.getFullYear()
-    && target.getMonth() === start.getMonth();
-  if ((automation.frequency === 'daily' || automation.frequency === 'weekly') && !isStartMonth) {
-    return false;
-  }
-  if (automation.frequency === 'daily') return true;
-  if (automation.frequency === 'weekly') {
-    const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
-    const targetDay = Date.UTC(target.getFullYear(), target.getMonth(), target.getDate());
-    return Math.round((targetDay - startDay) / 86_400_000) % 7 === 0;
-  }
-  if (automation.frequency === 'yearly' && target.getMonth() !== start.getMonth()) return false;
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  return target.getDate() === Math.min(automation.day, lastDay);
-}
-
-function loadCalendarAutomations(): CalendarAutomation[] {
-  try {
-    const stored = JSON.parse(localStorage.getItem(CALENDAR_AUTOMATIONS_KEY) ?? '[]') as CalendarAutomation[];
-    const legacyDefaultNames = new Set([
-      'Günlük Döngü', 'Haftalık Döngü', 'Aylık Döngü', 'Yıllık Döngü',
-      'Daily Cycle', 'Weekly Cycle', 'Monthly Cycle', 'Yearly Cycle',
-    ]);
-    return Array.isArray(stored)
-      ? stored.map((automation) => ({
-          ...automation,
-          frequency: automation.frequency ?? 'monthly',
-          name: automation.name && !legacyDefaultNames.has(automation.name) ? automation.name : undefined,
-        }))
-      : [];
-  } catch {
-    return [];
-  }
 }
 
 function loadCalendarDayMeta(): Record<string, CalendarDayMeta> {

@@ -19,6 +19,7 @@ export interface CalendarDayMeta {
   status?: CalendarDayStatus;
 }
 
+export const CALENDAR_AUTOMATIONS_KEY = 'calendar-automations-v1';
 export const MAX_DAY_NOTE_LENGTH = 500;
 export const MAX_AUTOMATION_NAME_LENGTH = 80;
 export const MAX_SHARED_AUTOMATIONS = 100;
@@ -90,4 +91,44 @@ export function sanitizeCalendarDayMeta(value: unknown): Record<string, Calendar
     count += 1;
   }
   return result;
+}
+
+export function automationOccursOn(automation: CalendarAutomation, targetKey: string): boolean {
+  if (targetKey < automation.startDate) return false;
+  const start = new Date(`${automation.startDate}T12:00:00`);
+  const target = new Date(`${targetKey}T12:00:00`);
+  const isStartMonth = target.getFullYear() === start.getFullYear()
+    && target.getMonth() === start.getMonth();
+  if ((automation.frequency === 'daily' || automation.frequency === 'weekly') && !isStartMonth) {
+    return false;
+  }
+  if (automation.frequency === 'daily') return true;
+  if (automation.frequency === 'weekly') {
+    const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+    const targetDay = Date.UTC(target.getFullYear(), target.getMonth(), target.getDate());
+    return Math.round((targetDay - startDay) / 86_400_000) % 7 === 0;
+  }
+  if (automation.frequency === 'yearly' && target.getMonth() !== start.getMonth()) return false;
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  return target.getDate() === Math.min(automation.day, lastDay);
+}
+
+/** This PC's (local) calendar cycles. */
+export function loadCalendarAutomations(): CalendarAutomation[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(CALENDAR_AUTOMATIONS_KEY) ?? '[]') as CalendarAutomation[];
+    const legacyDefaultNames = new Set([
+      'Günlük Döngü', 'Haftalık Döngü', 'Aylık Döngü', 'Yıllık Döngü',
+      'Daily Cycle', 'Weekly Cycle', 'Monthly Cycle', 'Yearly Cycle',
+    ]);
+    return Array.isArray(stored)
+      ? stored.map((automation) => ({
+          ...automation,
+          frequency: automation.frequency ?? 'monthly',
+          name: automation.name && !legacyDefaultNames.has(automation.name) ? automation.name : undefined,
+        }))
+      : [];
+  } catch {
+    return [];
+  }
 }

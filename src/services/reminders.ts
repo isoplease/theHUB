@@ -12,6 +12,8 @@ import { translateStored } from '../i18n';
 import { getReminderDayWindow, getUpcomingMinuteReminder } from './reminderSchedule';
 import { subscribeToSharedDateEvents } from './firebaseSharedDates';
 import { listenForSharedNotesAuth } from './firebaseSharedNotes';
+import { loadCalendarAutomations } from './calendar';
+import { buildDailySummary, type DailySummary } from './dailySummary';
 
 const HISTORY_KEY = 'todo-reminder-history-v1';
 const DAY_MS = 86_400_000;
@@ -21,6 +23,11 @@ const SUMMARY_NAME_LIMIT = 3;
 
 export const TODO_REMINDER_OPEN_EVENT = 'todo-reminder-open';
 export const TODO_REMINDER_BALLOON_EVENT = 'todo-reminder-balloon';
+export const DAILY_SUMMARY_EVENT = 'daily-summary';
+
+// The daily summary appears once a day, from this time on (or at the first start after it).
+const DAILY_SUMMARY_TIME = '06:00';
+const SHARED_DATES_WAIT_MS = 60_000;
 
 export interface TodoReminderBalloonDetail {
   id: string;
@@ -42,6 +49,9 @@ type ReminderHistory = Record<string, string>;
 
 // Shared ("Ortak") Date Tracker entries, kept current while the Google account is connected.
 let sharedDateEvents: readonly DateEventItem[] = [];
+// The daily summary waits (up to a minute after start) until shared dates are known.
+let sharedDatesSettled = false;
+let serviceStartedAt = 0;
 
 function isTauri(): boolean {
   return '__TAURI_INTERNALS__' in window;
@@ -234,12 +244,44 @@ async function checkReminders(): Promise<void> {
     changed = true;
   }
 
+  const summaryKey = `summary:${todayKey}`;
+  const summaryReady = sharedDatesSettled || Date.now() - serviceStartedAt > SHARED_DATES_WAIT_MS;
+  if (!history[summaryKey] && summaryReady && now >= new Date(`${todayKey}T${DAILY_SUMMARY_TIME}:00`)) {
+    const summary = buildDailySummary({
+      todayKey,
+      todos,
+      dateEvents: [...dateEvents.values()],
+      automations: loadCalendarAutomations(),
+    });
+    if (summary) showDailySummary(summary);
+    // Marked even on an empty day, so the summary never appears later that day.
+    history[summaryKey] = now.toISOString();
+    changed = true;
+  }
+
   if (changed) localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+}
+
+function showDailySummary(summary: DailySummary): void {
+  const parts = [
+    summary.tasks.length > 0 && translateStored('summary.tasksCount', { count: summary.tasks.length }),
+    summary.dates.length > 0 && translateStored('summary.datesCount', { count: summary.dates.length }),
+    summary.cycles.length > 0 && translateStored('summary.cyclesCount', { count: summary.cycles.length }),
+    summary.overdueCount > 0 && translateStored('summary.overdueCount', { count: summary.overdueCount }),
+  ].filter(Boolean);
+  sendNotification({
+    title: translateStored('summary.title'),
+    body: parts.join(' · '),
+    autoCancel: true,
+    extra: { dueDate: summary.dateKey },
+  });
+  window.dispatchEvent(new CustomEvent<DailySummary>(DAILY_SUMMARY_EVENT, { detail: summary }));
 }
 
 export async function startReminderService(): Promise<() => void> {
   if (!isTauri()) return () => undefined;
 
+  serviceStartedAt = Date.now();
   let actionListener: Awaited<ReturnType<typeof onAction>> | undefined;
   try {
     actionListener = await onAction((options) => void openTodoFromNotification(options));
@@ -257,15 +299,18 @@ export async function startReminderService(): Promise<() => void> {
     unsubscribeSharedDates?.();
     unsubscribeSharedDates = undefined;
     sharedDateEvents = [];
+    sharedDatesSettled = !user;
     if (!user) return;
     unsubscribeSharedDates = subscribeToSharedDateEvents(
       user,
       (events) => {
         sharedDateEvents = events;
+        sharedDatesSettled = true;
         refresh();
       },
       () => {
         sharedDateEvents = [];
+        sharedDatesSettled = true;
       },
     );
   });

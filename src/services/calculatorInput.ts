@@ -68,13 +68,6 @@ export function currentEntry(expression: string): string {
   return match[0];
 }
 
-/** Replace the last operand with wrap(operand); null when there is no operand to apply to. */
-export function wrapLastOperand(expression: string, wrap: (operand: string) => string): string | null {
-  const range = findLastOperand(expression);
-  if (!range) return null;
-  return `${expression.slice(0, range.start)}${wrap(expression.slice(range.start))}`;
-}
-
 /** Windows "±": negate only the current operand. */
 export function toggleLastSign(expression: string): string {
   const range = findLastOperand(expression);
