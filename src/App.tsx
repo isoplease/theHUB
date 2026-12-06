@@ -26,6 +26,8 @@ import { Contacts } from './components/Contacts';
 import { DateTimeDisplay } from './components/DateTimeDisplay';
 import { UpcomingDateLine } from './components/UpcomingDateLine';
 import { TaskCountLine } from './components/TaskCountLine';
+import { DailySummaryCard } from './components/DailySummaryCard';
+import type { DailySummary } from './services/dailySummary';
 import { SharedAccountStatus } from './components/SharedAccountStatus';
 import { DateTracker } from './components/DateTracker';
 import { FloatingMediaControls, MediaControls } from './components/MediaControls';
@@ -41,6 +43,8 @@ import { startFrontendDiagnostics } from './services/diagnostics';
 import {
   startReminderService,
   TODO_REMINDER_BALLOON_EVENT,
+  TODO_REMINDER_OPEN_EVENT,
+  DAILY_SUMMARY_EVENT,
   type TodoReminderBalloonDetail,
 } from './services/reminders';
 import type { DateEventItem, ThemeMode } from './types/app';
@@ -193,6 +197,7 @@ function App() {
   const [automationCount, setAutomationCount] = useState(0);
   const [dateEvents, setDateEvents] = useState<readonly DateEventItem[]>([]);
   const [reminderBalloons, setReminderBalloons] = useState<TodoReminderBalloonDetail[]>([]);
+  const [dailySummary, setDailySummary] = useState<DailySummary | null>(null);
   const [cardOrder, setCardOrder] = useState<CardId[]>(loadCardOrder);
   const cardSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -243,6 +248,15 @@ function App() {
     };
     window.addEventListener(TODO_REMINDER_BALLOON_EVENT, showReminderBalloon);
     return () => window.removeEventListener(TODO_REMINDER_BALLOON_EVENT, showReminderBalloon);
+  }, []);
+
+  useEffect(() => {
+    const showDailySummary = (event: Event) => {
+      const detail = (event as CustomEvent<DailySummary>).detail;
+      if (detail?.dateKey) setDailySummary(detail);
+    };
+    window.addEventListener(DAILY_SUMMARY_EVENT, showDailySummary);
+    return () => window.removeEventListener(DAILY_SUMMARY_EVENT, showDailySummary);
   }, []);
 
   useEffect(() => {
@@ -422,6 +436,16 @@ function App() {
       className={`pointer-events-none fixed right-4 z-[70] flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 ${taskbarMode ? 'bottom-20' : 'top-16'}`}
       aria-live="polite"
     >
+      {dailySummary && (
+        <DailySummaryCard
+          summary={dailySummary}
+          onClose={() => setDailySummary(null)}
+          onOpenCalendar={() => {
+            window.dispatchEvent(new CustomEvent(TODO_REMINDER_OPEN_EVENT, { detail: { dueDate: dailySummary.dateKey } }));
+            setDailySummary(null);
+          }}
+        />
+      )}
       {/* All reminders share one box instead of piling up as separate boxes. */}
       {reminderBalloons.length > 0 && (
         <aside
