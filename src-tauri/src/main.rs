@@ -800,6 +800,20 @@ fn text_grab_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyX)
 }
 
+/// Ctrl+Alt+N: bring theHUB forward and put the cursor at the end of Quick Note I.
+fn quick_note_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyN)
+}
+
+fn start_quick_note_capture(app: &tauri::AppHandle) {
+    use tauri::Emitter;
+    // In taskbar mode the main window is the strip; the frontend opens the notes panel instead.
+    if !taskbar_mode() {
+        bring_main_window_to_front(app);
+    }
+    let _ = app.emit_to("main", "quick-note-capture", ());
+}
+
 fn is_show_window_shortcut(shortcut: &Shortcut) -> bool {
     shortcut.matches(Modifiers::CONTROL, Code::F12)
 }
@@ -2150,6 +2164,8 @@ fn main() {
                     }
                     if is_show_window_shortcut(shortcut) {
                         toggle_main_window(app);
+                    } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyN) {
+                        start_quick_note_capture(app);
                     } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyX) {
                         #[cfg(target_os = "windows")]
                         {
@@ -2231,6 +2247,9 @@ fn main() {
             let window = app.get_webview_window("main").expect("main window");
             if let Err(error) = app.global_shortcut().register(show_window_shortcut()) {
                 eprintln!("Ctrl+F12 global kısayolu kaydedilemedi: {error}");
+            }
+            if let Err(error) = app.global_shortcut().register(quick_note_shortcut()) {
+                eprintln!("Ctrl+Alt+N hızlı not kısayolu kaydedilemedi: {error}");
             }
             #[cfg(target_os = "windows")]
             {

@@ -30,6 +30,12 @@ const RICH_NOTE_PREFIX = 'dashboard-rich-note-v1:';
 const NOTE_HEIGHT_KEY = 'dashboard-quick-note-height-v1';
 const CONCEALED_NOTE_LINES_KEY = 'dashboard-quick-note-concealed-lines-v1';
 const ACTIVE_NOTE_WORKSPACE_KEY = 'dashboard-quick-note-active-workspace-v1';
+
+/** Window event (Ctrl+Alt+N): open workspace I and put the cursor on a new line at its end. */
+export const QUICK_NOTE_CAPTURE_EVENT = 'quick-note-capture';
+// Set when the capture needs another workspace or the note is still loading;
+// workspace I takes it over once its note is on screen.
+let pendingCaptureFocus = false;
 const CARET_SENTINEL = '\u200B';
 const DEFAULT_NOTE_HEIGHT = 230;
 const MIN_NOTE_HEIGHT = 160;
@@ -513,6 +519,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   const [savedAt, setSavedAt] = useState('');
   const [showSaved, setShowSaved] = useState(false);
   const [noteConcealed, setNoteConcealed] = useState(false);
+  const [localNoteReady, setLocalNoteReady] = useState(false);
   const [concealedLines, setConcealedLines] = useState<string[]>([]);
   const [noteLineGeometries, setNoteLineGeometries] = useState<NoteLineGeometry[]>([]);
   const [highlightedCaretGeometry, setHighlightedCaretGeometry] = useState<NoteCaretGeometry | null>(null);
@@ -704,7 +711,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         setSaveError(initialTranslateRef.current('note.loadError'));
       }
     };
-    void loadInitialNote();
+    void loadInitialNote().finally(() => setLocalNoteReady(true));
     const storedHeight = Number(window.localStorage.getItem(
       workspaceStorageKey(NOTE_HEIGHT_KEY, workspaceId),
     ));
@@ -1323,6 +1330,52 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
     if (!saved) return;
     onWorkspaceChange(nextWorkspaceId);
   };
+
+  const changeWorkspaceRef = useRef(changeWorkspace);
+  changeWorkspaceRef.current = changeWorkspace;
+
+  // Ctrl+Alt+N: show the note, place the cursor at the very end and start a new
+  // line when the last one has text, so repeated presses do not stack empty lines.
+  const focusForCapture = useCallback(() => {
+    setNoteConcealed(false);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus();
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      const text = editor.innerText ?? '';
+      if (text.trim() !== '' && !text.endsWith('\n')) document.execCommand('insertParagraph');
+      editor.scrollTop = editor.scrollHeight;
+    }));
+  }, []);
+
+  useEffect(() => {
+    const capture = () => {
+      if (workspaceId !== 1) {
+        pendingCaptureFocus = true;
+        void changeWorkspaceRef.current(1);
+        return;
+      }
+      if (!localNoteReady) {
+        pendingCaptureFocus = true;
+        return;
+      }
+      focusForCapture();
+    };
+    window.addEventListener(QUICK_NOTE_CAPTURE_EVENT, capture);
+    return () => window.removeEventListener(QUICK_NOTE_CAPTURE_EVENT, capture);
+  }, [workspaceId, localNoteReady, focusForCapture]);
+
+  useEffect(() => {
+    if (workspaceId !== 1 || !localNoteReady || !pendingCaptureFocus) return;
+    pendingCaptureFocus = false;
+    focusForCapture();
+  }, [workspaceId, localNoteReady, focusForCapture]);
 
   // The central Google account control (under the clock) asks this card before
   // signing out, so unsaved V edits are saved first.

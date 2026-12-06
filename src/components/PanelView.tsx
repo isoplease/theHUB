@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { emit, listen } from '@tauri-apps/api/event';
+import { emit, emitTo, listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { DateTracker } from './DateTracker';
-import { QuickNote } from './QuickNote';
+import { QUICK_NOTE_CAPTURE_EVENT, QuickNote } from './QuickNote';
 import { ScreenshotTool } from './ScreenshotTool';
 import { TimeTools } from './TimeTools';
 import { TodoList } from './TodoList';
@@ -38,6 +40,22 @@ export function PanelView() {
     });
     // Pencere ilk açılışta yeni oluşturulur; dinleyici hazır olunca bekleyen sekmeyi iste.
     void stop.then(() => invoke('panel_ready')).catch(() => undefined);
+    return () => {
+      void stop.then((dispose) => dispose());
+    };
+  }, []);
+
+  useEffect(() => {
+    // Ctrl+Alt+N while the notes panel is used: show notes, focus this window and
+    // confirm to the main window so it stops asking.
+    // Only events sent to the panel window (not the main window's own event).
+    const stop = getCurrentWebviewWindow().listen('quick-note-capture', () => {
+      setActive('notes');
+      void emitTo('main', 'quick-note-capture-ack').catch(() => undefined);
+      void getCurrentWindow().setFocus().catch(() => undefined).finally(() => {
+        window.dispatchEvent(new Event(QUICK_NOTE_CAPTURE_EVENT));
+      });
+    });
     return () => {
       void stop.then((dispose) => dispose());
     };
