@@ -21,7 +21,6 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import './App.css';
 import { AppearanceSettings } from './components/AppearanceSettings';
 import { Contacts } from './components/Contacts';
 import { DateTimeDisplay } from './components/DateTimeDisplay';
@@ -376,7 +375,6 @@ function App() {
   useEffect(() => {
     if (!isTauri()) return undefined;
     const stops = [
-      listen('strip-next-size', () => setSizeMode((current) => SIZE_ORDER[(SIZE_ORDER.indexOf(current) + 1) % SIZE_ORDER.length])),
       listen('strip-switch-layout', () => setLayoutMode('side')),
     ];
     return () => {

@@ -545,6 +545,9 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   const persistedContentRef = useRef('');
   const manuallySavedContentRef = useRef('');
   const hasUserEditedRef = useRef(false);
+  // When the text was last changed by typing; recovery snapshots carry this time
+  // (not "now"), so an unchanged or older copy can never look newer than the saved note.
+  const lastEditAtRef = useRef<string | null>(null);
   const sharedUserRef = useRef<User | null>(null);
   const sharedRevisionRef = useRef(0);
   const sharedSyncNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -683,7 +686,11 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         const storedTime = Date.parse(storedNote?.updatedAt ?? '');
         const recoveryTime = Date.parse(recoveryBackup?.updatedAt ?? '');
         const useRecovery = recoveryBackup
-          && (!storedNote || (Number.isFinite(recoveryTime) && recoveryTime > storedTime));
+          && (!storedNote || (
+            Number.isFinite(recoveryTime)
+            && recoveryTime > storedTime
+            && recoveryBackup.content !== storedNote.content
+          ));
         const note = useRecovery
           ? { id: workspaceId, workspaceId, content: recoveryBackup.content, updatedAt: recoveryBackup.updatedAt }
           : storedNote;
@@ -704,7 +711,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
           setSavedAt(note.updatedAt);
           if (useRecovery || normalized.serialized !== note.content) {
             void storageService.saveNote(normalized.serialized, workspaceId);
-            saveNoteRecoverySnapshot(normalized.serialized, new Date().toISOString(), workspaceId);
+            saveNoteRecoverySnapshot(normalized.serialized, note.updatedAt, workspaceId);
           }
         }
       } catch {
@@ -755,8 +762,10 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
       const editor = editorRef.current;
       if (!editor) return;
       const content = `${RICH_NOTE_PREFIX}${sanitizeNoteHtml(editor.innerHTML)}`;
+      // Only unsaved typing needs a snapshot; the saved note is already in storage.
+      if (!hasUserEditedRef.current || content === persistedContentRef.current || !lastEditAtRef.current) return;
       if (getVisibleNoteLength(editor) <= MAX_NOTE_LENGTH && content.length <= MAX_NOTE_STORAGE_LENGTH) {
-        saveNoteRecoverySnapshot(content, new Date().toISOString(), workspaceId);
+        saveNoteRecoverySnapshot(content, lastEditAtRef.current, workspaceId);
       }
     };
 
@@ -848,6 +857,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
     const editor = editorRef.current;
     if (!editor) return;
     hasUserEditedRef.current = true;
+    lastEditAtRef.current = new Date().toISOString();
     if (!editor.textContent && !editor.querySelector('br, mark')) editor.innerHTML = '';
 
     const selection = window.getSelection();
@@ -1323,8 +1333,9 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
       onWorkspaceChange(nextWorkspaceId);
       return;
     }
-    if (workspaceId !== 5) {
-      saveNoteRecoverySnapshot(currentContent, new Date().toISOString(), workspaceId);
+    // Keep unsaved typing safe while switching; skip when nothing changed since the last save.
+    if (workspaceId !== 5 && currentContent !== persistedContentRef.current && lastEditAtRef.current) {
+      saveNoteRecoverySnapshot(currentContent, lastEditAtRef.current, workspaceId);
     }
     const saved = await saveCurrentNote(false);
     if (!saved) return;

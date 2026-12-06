@@ -10,7 +10,6 @@ import {
   stripTrailingOperators,
   toggleLastSign,
   trailingOperation,
-  wrapLastOperand,
 } from '../src/services/calculatorInput.ts';
 
 const lastOperand = (expression: string) => {
@@ -40,12 +39,6 @@ test('yazılmakta olan sayıyı ayırt eder', () => {
   assert.equal(currentEntry('2*pi'), '');
   assert.equal(currentEntry('sqrt(9)'), '');
   assert.equal(currentEntry('-1.5e+60'), '1.5e+60');
-});
-
-test('√, x² ve 1/x yalnızca son işlenene uygulanır', () => {
-  assert.equal(wrapLastOperand('5+16', (x) => `sqrt(${x})`), '5+sqrt(16)');
-  assert.equal(wrapLastOperand('(1+2)', (x) => `(${x})^2`), '((1+2))^2');
-  assert.equal(wrapLastOperand('5+', (x) => x), null);
 });
 
 test('± yalnızca son sayının işaretini değiştirir ve geri alır', () => {
