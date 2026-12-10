@@ -118,4 +118,7 @@ test('en yakın gelecek tarihi seçer, geçmiş ve süresiz kayıtları atlar', 
   );
   assert.equal(nearestUpcomingDateEvent([events[0], events[3]], today), null);
   assert.equal(nearestUpcomingDateEvent([], today), null);
+  // Only dates within the next 90 days count.
+  assert.equal(nearestUpcomingDateEvent([{ ...base, id: 'f', title: '90', date: '2027-03-01' }], today)?.daysLeft, 90);
+  assert.equal(nearestUpcomingDateEvent([{ ...base, id: 'g', title: '91', date: '2027-03-02' }], today), null);
 });

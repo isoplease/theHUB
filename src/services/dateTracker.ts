@@ -104,15 +104,19 @@ export interface UpcomingDateEvent {
 
 // The nearest dated (not indefinite) event that is today or later; ties keep the
 // earlier-created one. Used by the header's "upcoming date" line.
+// The header line only shows dates in the next 90 days.
+export const UPCOMING_DATE_WINDOW_DAYS = 90;
+
 export function nearestUpcomingDateEvent(
   events: readonly DateEventItem[],
   today = new Date(),
+  maxDaysAhead = UPCOMING_DATE_WINDOW_DAYS,
 ): UpcomingDateEvent | null {
   let nearest: UpcomingDateEvent | null = null;
   for (const event of events) {
     if (event.indefinite) continue;
     const daysLeft = calendarDaysRemaining(event.date, today);
-    if (Number.isNaN(daysLeft) || daysLeft < 0) continue;
+    if (Number.isNaN(daysLeft) || daysLeft < 0 || daysLeft > maxDaysAhead) continue;
     if (!nearest
       || daysLeft < nearest.daysLeft
       || (daysLeft === nearest.daysLeft && event.createdAt < nearest.event.createdAt)) {
