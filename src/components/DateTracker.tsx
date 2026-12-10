@@ -25,6 +25,7 @@ import {
 import { MAX_DATE_EVENT_TITLE_LENGTH, storageService } from '../services/storage';
 import type { DateEventFormat, DateEventItem } from '../types/app';
 import { SharedTabButton } from './SharedTabButton';
+import { DayPicker } from './DayPicker';
 
 interface DateTrackerProps {
   readonly dragHandle?: ReactNode;
@@ -251,14 +252,17 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
 
   const dateFields = {
     day: (
-      <label key="day" className="min-w-0 flex-1">
-        <span className="sr-only">{t('dateTracker.day')}</span>
-        <select value={day} onChange={(event) => setDay(Number(event.target.value))} className="w-full cursor-pointer rounded-lg border border-theme-border bg-panel px-2 py-2 text-sm text-heading outline-none focus:border-theme-accent focus:ring-2 focus:ring-theme-accent/20" aria-label={t('dateTracker.day')}>
-          {Array.from({ length: 31 }, (_, index) => index + 1).map((value) => (
-            <option key={value} value={value}>{String(value).padStart(2, '0')}</option>
-          ))}
-        </select>
-      </label>
+      <div key="day" className="min-w-0 flex-1">
+        <DayPicker
+          value={day}
+          month={month}
+          year={year}
+          todayKey={todayKey}
+          locale={locale}
+          label={t('dateTracker.day')}
+          onChange={setDay}
+        />
+      </div>
     ),
     month: (
       <label key="month" className="min-w-0 flex-[1.35]">

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { message, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useLanguage } from '../i18n';
-import { normalizeShortcutUrl } from '../services/shortcuts';
+import { normalizeShortcutUrl, swapSlots } from '../services/shortcuts';
 
 const SHORTCUT_STORAGE_KEY = 'thehub-path-shortcuts-v1';
 const SHORTCUT_SLOT_COUNT = 10;
@@ -127,6 +128,58 @@ export function PathShortcuts({ dragHandle }: PathShortcutsProps) {
   const [urlSlot, setUrlSlot] = useState<number | null>(null);
   const [urlValue, setUrlValue] = useState('');
   const [urlError, setUrlError] = useState('');
+  const [drag, setDrag] = useState<{ from: number; over: number | null; x: number; y: number } | null>(null);
+  const pressRef = useRef<{ index: number; x: number; y: number; active: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  // Drag a saved shortcut onto another slot to swap them (or move it into an empty slot).
+  // Pointer events are used because WebView2 file drag-and-drop handling interferes with HTML5 drag.
+  useEffect(() => {
+    const slotAt = (x: number, y: number): number | null => {
+      const element = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-shortcut-slot]');
+      const value = element ? Number(element.dataset.shortcutSlot) : NaN;
+      return Number.isInteger(value) ? value : null;
+    };
+    const handleMove = (event: PointerEvent) => {
+      const press = pressRef.current;
+      if (!press) return;
+      if (!press.active) {
+        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 6) return;
+        press.active = true;
+        setSelectingSlot(null);
+        setUrlSlot(null);
+      }
+      setDrag({ from: press.index, over: slotAt(event.clientX, event.clientY), x: event.clientX, y: event.clientY });
+    };
+    const handleUp = (event: PointerEvent) => {
+      const press = pressRef.current;
+      pressRef.current = null;
+      if (!press?.active) return;
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+      const target = slotAt(event.clientX, event.clientY);
+      if (target !== null && target !== press.index) {
+        setShortcuts((current) => swapSlots(current, press.index, target));
+      }
+      setDrag(null);
+    };
+    const handleCancel = () => {
+      pressRef.current = null;
+      setDrag(null);
+    };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
+    window.addEventListener('blur', handleCancel);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
+      window.removeEventListener('blur', handleCancel);
+    };
+  }, []);
 
   useEffect(() => {
     window.localStorage.setItem(SHORTCUT_STORAGE_KEY, JSON.stringify(shortcuts));
@@ -234,18 +287,25 @@ export function PathShortcuts({ dragHandle }: PathShortcutsProps) {
         <div className="flex min-w-0 flex-1 justify-center">
         <div className="path-shortcuts-grid min-w-0">
         {shortcuts.map((shortcut, index) => (
-        <div key={index} className="group relative">
+        <div key={index} className="group relative" data-shortcut-slot={index}>
           <button
             type="button"
-            className={`grid size-9 cursor-pointer place-items-center rounded-lg border bg-panel transition-all duration-150 hover:-translate-y-px hover:border-theme-accent hover:bg-theme-accent-bg hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/35 ${
+            className={`grid size-9 cursor-pointer touch-none place-items-center rounded-lg border bg-panel transition-all duration-150 hover:-translate-y-px hover:border-theme-accent hover:bg-theme-accent-bg hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/35 ${
               shortcut ? 'border-theme-border text-info' : 'border-dashed border-theme-border text-info/80'
+            } ${drag?.from === index ? 'opacity-40' : ''} ${
+              drag && drag.over === index && drag.from !== index ? '!border-theme-accent !bg-theme-accent-bg ring-2 ring-theme-accent/50' : ''
             }`}
+            onPointerDown={(event) => {
+              if (!shortcut || event.button !== 0) return;
+              pressRef.current = { index, x: event.clientX, y: event.clientY, active: false };
+            }}
             aria-label={shortcut
               ? t('shortcuts.openNamed', { name: shortcut.name })
               : t('shortcuts.add', { slot: index + 1 })}
             title={shortcut ? `${shortcut.name}
 ${shortcut.path}` : t('shortcuts.add', { slot: index + 1 })}
             onClick={() => {
+              if (suppressClickRef.current) return;
               if (shortcut) void openShortcut(shortcut);
               else {
                 setUrlSlot(null);
@@ -349,6 +409,18 @@ ${shortcut.path}` : t('shortcuts.add', { slot: index + 1 })}
           {dragHandle}
         </div>
       </div>
+      {drag && shortcuts[drag.from] && createPortal(
+        <div
+          className="pointer-events-none fixed z-[100] grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-lg border border-theme-accent bg-card text-info shadow-[var(--shadow)]"
+          style={{ left: drag.x, top: drag.y }}
+          aria-hidden="true"
+        >
+          {shortcuts[drag.from]?.iconDataUrl ? (
+            <img src={shortcuts[drag.from]?.iconDataUrl} alt="" draggable={false} className="size-8 object-contain" />
+          ) : shortcuts[drag.from]?.kind === 'file' ? <FileIcon /> : shortcuts[drag.from]?.kind === 'url' ? <UrlIcon /> : <FolderIcon plus={false} />}
+        </div>,
+        document.body,
+      )}
     </section>
   );
 }

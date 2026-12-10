@@ -25,6 +25,8 @@ import {
 import type { User } from 'firebase/auth';
 import { useLanguage } from '../i18n';
 import { VisibilityToggle } from './VisibilityToggle';
+import SharedLinksBoard from './SharedLinksBoard';
+import { maskEmail } from '../services/sharedLinks';
 
 const RICH_NOTE_PREFIX = 'dashboard-rich-note-v1:';
 const NOTE_HEIGHT_KEY = 'dashboard-quick-note-height-v1';
@@ -533,6 +535,12 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   const [sharedNoteLoaded, setSharedNoteLoaded] = useState(false);
   const [sharedSyncStatus, setSharedSyncStatus] = useState<'idle' | 'pending' | 'synced'>('idle');
   const [showSharedSyncNotice, setShowSharedSyncNotice] = useState(false);
+  const [sharedLinksOpen, setSharedLinksOpen] = useState(false);
+  const closeSharedLinks = useCallback(() => setSharedLinksOpen(false), []);
+
+  useEffect(() => {
+    if (workspaceId !== 5 || !sharedUser) setSharedLinksOpen(false);
+  }, [workspaceId, sharedUser]);
   const [sharedSyncError, setSharedSyncError] = useState('');
   const [sharedConflict, setSharedConflict] = useState<SharedNoteSnapshot | null>(null);
   const [exportStatus, setExportStatus] = useState('');
@@ -1544,16 +1552,39 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         </div>
       </div>
       {workspaceId === 5 && (
-        <div className="flex min-h-9 items-center gap-2 rounded-xl border border-theme-border bg-panel px-3 py-2">
+        <div className="flex gap-2">
+        {firebaseSharedNotesConfigured && !sharedAuthChecking && sharedUser && (
+          <button
+            type="button"
+            className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+              sharedLinksOpen
+                ? 'border-theme-accent bg-theme-accent-bg text-heading'
+                : 'border-theme-border bg-panel text-info hover:border-theme-accent hover:text-heading'
+            }`}
+            aria-pressed={sharedLinksOpen}
+            title={t('links.openTitle')}
+            onClick={() => setSharedLinksOpen((open) => !open)}
+          >
+            <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
+              <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+            </svg>
+            {t('links.button')}
+          </button>
+        )}
+        <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-xl border border-theme-border bg-panel px-3 py-2">
           {!firebaseSharedNotesConfigured ? (
             <span className="text-xs text-info">{t('note.sharedNotConfigured')}</span>
           ) : sharedAuthChecking ? (
             <span className="text-xs text-info">{t('note.sharedChecking')}</span>
           ) : sharedUser ? (
             <>
-              <span className="min-w-0 flex-1 truncate text-xs text-info">{sharedUser.email ?? t('note.sharedConfigured')}</span>
+              <span className="group/email min-w-0 flex-1 truncate text-xs text-info" title={sharedUser.email ?? undefined}>
+                <span className="group-hover/email:hidden">{sharedUser.email ? maskEmail(sharedUser.email) : t('note.sharedConfigured')}</span>
+                <span className="hidden group-hover/email:inline">{sharedUser.email ?? t('note.sharedConfigured')}</span>
+              </span>
               <span
-                className={`w-44 shrink-0 overflow-hidden text-ellipsis whitespace-nowrap text-right text-xs text-info transition-opacity duration-150 ${showSharedSyncNotice ? 'opacity-100' : 'opacity-0'}`}
+                className={`max-w-[60%] shrink-0 overflow-hidden text-ellipsis whitespace-nowrap text-right text-xs text-info transition-opacity duration-150 ${showSharedSyncNotice ? 'opacity-100' : 'opacity-0'}`}
                 role="status"
                 aria-live="polite"
                 title={showSharedSyncNotice ? t('note.sharedSyncing') : undefined}
@@ -1564,6 +1595,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
           ) : (
             <span className="text-xs text-amber-300">{t('shared.connectHint')}</span>
           )}
+        </div>
         </div>
       )}
       {workspaceId === 5 && sharedConflict && (
@@ -1583,6 +1615,9 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         </p>
       )}
       <div className="relative">
+        {workspaceId === 5 && sharedLinksOpen && sharedUser && (
+          <SharedLinksBoard user={sharedUser} onClose={closeSharedLinks} />
+        )}
         <div
           ref={editorRef}
           role="textbox"

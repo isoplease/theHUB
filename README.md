@@ -10,7 +10,7 @@ theHUB is a native Windows desktop workspace built with Tauri, React, TypeScript
 - Stopwatch and 24-hour timer in a shared card
 - Ten persistent file, folder, and website URL shortcuts with native Windows icons
 - Contacts card with structured exports, a date tracker, and a screenshot tool
-- One Google account (connected under the clock) syncs the shared areas across your PCs: Quick Note V and the "Ortak" tabs of the Date Tracker and Calendar cards
+- One Google account (connected under the clock) syncs the shared areas across your PCs: Quick Note V, its shared link board (links grouped into named columns, opened in the default browser with one click) and the "Ortak" tabs of the Date Tracker and Calendar cards
 - Media session controls, multi-monitor taskbar strips, a floating panel, and a joystick menu for file conversion (Word/PDF)
 - Ctrl+Alt+X screen text capture with Windows OCR
 - Ctrl+F12 shows or hides theHUB; when it shows theHUB, the cursor is ready on a new line at the end of Quick Note I (in taskbar mode the notes panel opens)
@@ -96,7 +96,8 @@ Google sign-in opens the system browser and uses OAuth authorization code with P
 
 The Firebase Web API key, the OAuth client ID, and the Desktop OAuth client secret are compiled into every build and can be extracted from the installer. Google treats Desktop OAuth clients as public clients, so these values are not account passwords; protection comes from the server side:
 
-- Firestore rules allow only `allowedUsers` accounts, only their own `users/<uid>/quickNotes/sharedV` document, and nothing else.
+- Firestore rules allow only `allowedUsers` accounts, only their own `users/<uid>/quickNotes/sharedV` document and `users/<uid>/sharedCards/{dateTracker,calendar,links}` documents, and nothing else.
+- Shared links open only as `http`/`https` addresses; every link read from Firestore is validated before it is shown or opened.
 - In Google Cloud console → APIs & Services → Credentials, restrict the Firebase API key to the APIs theHUB uses (Identity Toolkit API, Token Service API, Cloud Firestore API, Firebase Installations API).
 - Set a budget alert on the Google Cloud project.
 - Never put a service account key or Admin SDK credentials in this app.

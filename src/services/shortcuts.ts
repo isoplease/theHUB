@@ -22,3 +22,11 @@ export function normalizeShortcutUrl(value: string): NormalizedShortcutUrl | nul
     return null;
   }
 }
+
+// Swaps two shortcut slots (dragging onto an empty slot moves the shortcut there).
+export function swapSlots<T>(slots: readonly T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || to < 0 || from >= slots.length || to >= slots.length) return [...slots];
+  const next = [...slots];
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}

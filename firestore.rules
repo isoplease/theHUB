@@ -50,7 +50,7 @@ service cloud.firestore {
       function isOwner() {
         return request.auth != null
           && request.auth.uid == userId
-          && cardId in ['dateTracker', 'calendar']
+          && cardId in ['dateTracker', 'calendar', 'links']
           && isAllowedUser();
       }
 
