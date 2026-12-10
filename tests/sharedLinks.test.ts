@@ -54,6 +54,7 @@ test('group limit', () => {
 });
 
 test('maskEmail hides the end of the address', () => {
-  assert.equal(maskEmail('someone.example@gmail.com'), 'someone…');
+  assert.equal(maskEmail('someone.example@gmail.com'), 'so...@gmail.com');
+  assert.equal(maskEmail('ab@gmail.com'), 'ab@gmail.com');
   assert.equal(maskEmail('a@b.co'), 'a@b.co');
 });

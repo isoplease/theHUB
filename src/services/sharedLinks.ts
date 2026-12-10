@@ -132,7 +132,10 @@ export function removeLinkFromGroup(groups: readonly SharedLinkGroup[], groupId:
   ));
 }
 
-// Shows the start of an e-mail address and hides the rest, e.g. "someone…".
-export function maskEmail(email: string, visibleChars = 7): string {
-  return email.length > visibleChars ? `${email.slice(0, visibleChars)}…` : email;
+// Shortens an e-mail address for display, e.g. "someone@gmail.com" -> "so...@gmail.com".
+export function maskEmail(email: string, visibleChars = 2): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return email.length > visibleChars ? `${email.slice(0, visibleChars)}...` : email;
+  const local = email.slice(0, at);
+  return local.length > visibleChars ? `${local.slice(0, visibleChars)}...${email.slice(at)}` : email;
 }

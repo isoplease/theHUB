@@ -26,6 +26,7 @@ import { MAX_DATE_EVENT_TITLE_LENGTH, storageService } from '../services/storage
 import type { DateEventFormat, DateEventItem } from '../types/app';
 import { SharedTabButton } from './SharedTabButton';
 import { DayPicker } from './DayPicker';
+import { maskEmail } from '../services/sharedLinks';
 
 interface DateTrackerProps {
   readonly dragHandle?: ReactNode;
@@ -319,8 +320,9 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
           ) : sharedAuthChecking ? (
             <span className="text-xs text-info">{t('note.sharedChecking')}</span>
           ) : sharedUser ? (
-            <span className="min-w-0 flex-1 truncate text-xs text-info" title={sharedUser.email ?? undefined}>
-              {t('dateTracker.sharedSignedIn', { email: sharedUser.email ?? '' })}
+            <span className="group/email min-w-0 flex-1 truncate text-xs text-info" title={sharedUser.email ?? undefined}>
+              <span className="group-hover/email:hidden">{t('dateTracker.sharedSignedIn', { email: maskEmail(sharedUser.email ?? '') })}</span>
+              <span className="hidden group-hover/email:inline">{t('dateTracker.sharedSignedIn', { email: sharedUser.email ?? '' })}</span>
             </span>
           ) : (
             <span className="text-xs text-amber-300">{t('shared.connectHint')}</span>

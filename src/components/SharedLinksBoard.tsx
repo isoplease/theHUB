@@ -24,7 +24,7 @@ interface SharedLinksBoardProps {
 }
 
 const inputClass = 'w-full min-w-0 rounded-lg border border-theme-border bg-panel px-2 py-1.5 text-xs text-heading outline-none placeholder:text-info focus:border-theme-accent';
-const smallButtonClass = 'cursor-pointer rounded-lg border border-theme-border px-2 py-1 text-xs text-heading transition-colors hover:bg-theme-accent-bg disabled:cursor-wait disabled:opacity-60';
+const smallButtonClass = 'shrink-0 cursor-pointer whitespace-nowrap rounded-lg border border-theme-border px-2 py-1 text-xs text-heading transition-colors hover:bg-theme-accent-bg disabled:cursor-wait disabled:opacity-60';
 
 export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProps) {
   const { t } = useLanguage();
@@ -38,6 +38,8 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
   const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState<string | null>(null);
+  const [confirmDeleteLink, setConfirmDeleteLink] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState<string | null>(null);
 
   useEffect(() => {
     setGroups(null);
@@ -54,17 +56,18 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (addingLinkTo || renamingGroup || confirmDeleteGroup) {
+      if (addingLinkTo || renamingGroup || confirmDeleteGroup || confirmDeleteLink) {
         setAddingLinkTo(null);
         setRenamingGroup(null);
         setConfirmDeleteGroup(null);
+        setConfirmDeleteLink(null);
       } else {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [addingLinkTo, renamingGroup, confirmDeleteGroup, onClose]);
+  }, [addingLinkTo, renamingGroup, confirmDeleteGroup, confirmDeleteLink, onClose]);
 
   const runChange = async (change: (current: SharedLinkGroup[]) => SharedLinkGroup[]): Promise<boolean> => {
     setBusy(true);
@@ -112,6 +115,16 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
     if (await runChange((current) => renameLinkGroup(current, groupId, name))) setRenamingGroup(null);
   };
 
+  const copyLink = async (linkId: string, url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(linkId);
+      window.setTimeout(() => setCopiedLink((current) => (current === linkId ? null : current)), 1500);
+    } catch {
+      setError(t('links.copyError'));
+    }
+  };
+
   const openLink = async (url: string, title: string) => {
     try {
       await invoke('open_shortcut_url', { url });
@@ -155,7 +168,7 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
 
       {error && <p className="text-xs text-red-300" role="alert">{error}</p>}
 
-      <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto overflow-y-hidden pb-1">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
         {groups === null ? (
           <p className="text-xs text-info">{t('links.loading')}</p>
         ) : groups.length === 0 ? (
@@ -163,10 +176,10 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
         ) : groups.map((group) => (
           <section
             key={group.id}
-            className="flex w-44 shrink-0 flex-col gap-1.5 overflow-hidden rounded-lg border border-theme-border bg-panel p-2"
+            className="flex shrink-0 flex-col gap-1 rounded-lg border border-theme-border bg-panel p-2"
             aria-label={group.name}
           >
-            <div className="group/header flex items-center gap-1">
+            <div className="group/header flex items-center gap-2">
               {renamingGroup === group.id ? (
                 <form className="min-w-0 flex-1" onSubmit={(event) => void handleRename(event, group.id)}>
                   <input
@@ -183,7 +196,7 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
               ) : (
                 <button
                   type="button"
-                  className="min-w-0 flex-1 cursor-text truncate text-left text-xs font-bold uppercase tracking-wide text-theme-accent"
+                  className="min-w-0 cursor-text truncate text-left text-xs font-bold uppercase tracking-wide text-heading"
                   title={t('links.renameHint')}
                   onDoubleClick={() => {
                     setRenameValue(group.name);
@@ -193,7 +206,20 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
                   {group.name}
                 </button>
               )}
-              <span className="shrink-0 text-[10px] text-info">{group.links.length}</span>
+              <span className="shrink-0 rounded-full bg-theme-accent-bg px-1.5 text-[10px] text-info">{group.links.length}</span>
+              <span className="flex-1" />
+              <button
+                type="button"
+                className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] text-info transition-colors hover:bg-theme-accent-bg hover:text-heading"
+                onClick={() => {
+                  setLinkUrl('');
+                  setLinkTitle('');
+                  setError('');
+                  setAddingLinkTo(addingLinkTo === group.id ? null : group.id);
+                }}
+              >
+                {t('links.addLink')}
+              </button>
               <button
                 type="button"
                 className="grid size-5 shrink-0 cursor-pointer place-items-center rounded text-xs text-red-300 opacity-0 hover:bg-red-500/15 group-hover/header:opacity-100 focus-visible:opacity-100"
@@ -209,54 +235,27 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
             </div>
 
             {confirmDeleteGroup === group.id && (
-              <div className="flex flex-col gap-1.5 rounded-lg border border-red-400/40 bg-red-500/10 p-1.5" role="alert">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-400/40 bg-red-500/10 p-1.5" role="alert">
                 <span className="text-[11px] text-heading">{t('links.confirmDeleteGroup', { count: group.links.length })}</span>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    className="cursor-pointer rounded-lg bg-red-500/80 px-2 py-1 text-xs font-semibold text-white disabled:opacity-60"
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirmDeleteGroup(null);
-                      void runChange((current) => removeLinkGroup(current, group.id));
-                    }}
-                  >
-                    {t('links.delete')}
-                  </button>
-                  <button type="button" className={smallButtonClass} onClick={() => setConfirmDeleteGroup(null)}>
-                    {t('links.cancel')}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="cursor-pointer rounded-lg bg-red-500/80 px-2 py-1 text-xs font-semibold text-white disabled:opacity-60"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirmDeleteGroup(null);
+                    void runChange((current) => removeLinkGroup(current, group.id));
+                  }}
+                >
+                  {t('links.delete')}
+                </button>
+                <button type="button" className={smallButtonClass} onClick={() => setConfirmDeleteGroup(null)}>
+                  {t('links.cancel')}
+                </button>
               </div>
             )}
 
-            <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-              {group.links.map((link) => (
-                <li key={link.id} className="group/link relative">
-                  <button
-                    type="button"
-                    className="w-full cursor-pointer truncate rounded-md px-1.5 py-1 pr-5 text-left text-xs text-heading transition-colors hover:bg-theme-accent-bg hover:text-theme-accent"
-                    title={link.url}
-                    onClick={() => void openLink(link.url, link.title)}
-                  >
-                    {link.title}
-                  </button>
-                  <button
-                    type="button"
-                    className="absolute top-1/2 right-0.5 grid size-4 -translate-y-1/2 cursor-pointer place-items-center rounded text-[11px] text-red-300 opacity-0 hover:bg-red-500/15 group-hover/link:opacity-100 focus-visible:opacity-100"
-                    aria-label={t('links.deleteLink', { name: link.title })}
-                    title={t('links.deleteLink', { name: link.title })}
-                    disabled={busy}
-                    onClick={() => void runChange((current) => removeLinkFromGroup(current, group.id, link.id))}
-                  >
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ul>
-
-            {addingLinkTo === group.id ? (
-              <form className="flex flex-col gap-1" onSubmit={(event) => void handleAddLink(event, group.id)}>
+            {addingLinkTo === group.id && (
+              <form className="flex items-center gap-1.5" onSubmit={(event) => void handleAddLink(event, group.id)}>
                 <input
                   type="text"
                   inputMode="url"
@@ -265,7 +264,7 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
                   maxLength={MAX_LINK_URL_LENGTH}
                   placeholder={t('links.urlPlaceholder')}
                   aria-label={t('links.urlPlaceholder')}
-                  className={inputClass}
+                  className={`${inputClass} flex-[2]`}
                   onChange={(event) => setLinkUrl(event.target.value)}
                 />
                 <input
@@ -274,27 +273,79 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
                   maxLength={MAX_LINK_TITLE_LENGTH}
                   placeholder={t('links.titlePlaceholder')}
                   aria-label={t('links.titlePlaceholder')}
-                  className={inputClass}
+                  className={`${inputClass} flex-1`}
                   onChange={(event) => setLinkTitle(event.target.value)}
                 />
-                <div className="flex gap-1">
-                  <button type="submit" className={smallButtonClass} disabled={busy}>{t('links.save')}</button>
-                  <button type="button" className={smallButtonClass} onClick={() => setAddingLinkTo(null)}>{t('links.cancel')}</button>
-                </div>
+                <button type="submit" className={smallButtonClass} disabled={busy}>{t('links.save')}</button>
+                <button type="button" className={smallButtonClass} onClick={() => setAddingLinkTo(null)}>{t('links.cancel')}</button>
               </form>
-            ) : (
-              <button
-                type="button"
-                className="cursor-pointer rounded-md border border-dashed border-theme-border px-2 py-1 text-xs text-info transition-colors hover:border-theme-accent hover:text-heading"
-                onClick={() => {
-                  setLinkUrl('');
-                  setLinkTitle('');
-                  setError('');
-                  setAddingLinkTo(group.id);
-                }}
-              >
-                {t('links.addLink')}
-              </button>
+            )}
+
+            {group.links.length > 0 && (
+              <ul className="flex flex-col">
+                {group.links.map((link) => (
+                  <li key={link.id} className="group/link flex items-center gap-1 rounded-md hover:bg-theme-accent-bg">
+                    {confirmDeleteLink === link.id ? (
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 py-1" role="alert">
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-heading">{t('links.confirmDeleteLink', { name: link.title })}</span>
+                        <button
+                          type="button"
+                          className="shrink-0 cursor-pointer rounded-md bg-red-500/80 px-2 py-0.5 text-[11px] font-semibold text-white disabled:opacity-60"
+                          disabled={busy}
+                          onClick={() => {
+                            setConfirmDeleteLink(null);
+                            void runChange((current) => removeLinkFromGroup(current, group.id, link.id));
+                          }}
+                        >
+                          {t('links.delete')}
+                        </button>
+                        <button
+                          type="button"
+                          className="shrink-0 cursor-pointer rounded-md border border-theme-border px-2 py-0.5 text-[11px] text-heading"
+                          onClick={() => setConfirmDeleteLink(null)}
+                        >
+                          {t('links.cancel')}
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 px-1.5 py-1 text-left"
+                          title={link.url}
+                          onClick={() => void openLink(link.url, link.title)}
+                        >
+                          <span className="shrink-0 text-xs text-heading group-hover/link:text-theme-accent">{link.title}</span>
+                          <span className="min-w-0 truncate text-[11px] text-info">{link.url}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="grid size-5 shrink-0 cursor-pointer place-items-center rounded text-info opacity-0 hover:bg-theme-accent-bg hover:text-heading group-hover/link:opacity-100 focus-visible:opacity-100"
+                          aria-label={t('links.copyLink', { name: link.title })}
+                          title={copiedLink === link.id ? t('links.copied') : t('links.copyLink', { name: link.title })}
+                          onClick={() => void copyLink(link.id, link.url)}
+                        >
+                          {copiedLink === link.id ? (
+                            <svg viewBox="0 0 16 16" className="size-3 text-emerald-400" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" /></svg>
+                          ) : (
+                            <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5" /></svg>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="mr-0.5 grid size-5 shrink-0 cursor-pointer place-items-center rounded text-[11px] text-red-300 opacity-0 hover:bg-red-500/15 group-hover/link:opacity-100 focus-visible:opacity-100"
+                          aria-label={t('links.deleteLink', { name: link.title })}
+                          title={t('links.deleteLink', { name: link.title })}
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteLink(link.id)}
+                        >
+                          ×
+                        </button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
         ))}
