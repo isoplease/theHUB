@@ -10,7 +10,7 @@ import { sharedNotesDb } from './firebaseSharedNotes';
 
 // Every shared card keeps one document at users/{uid}/sharedCards/{cardId}.
 // Adding a card here also requires adding its id to firestore.rules.
-export type SharedCardId = 'dateTracker' | 'calendar';
+export type SharedCardId = 'dateTracker' | 'calendar' | 'links';
 export type SharedCardPayload = Record<string, unknown>;
 
 function sharedCardRef(user: User, cardId: SharedCardId) {
