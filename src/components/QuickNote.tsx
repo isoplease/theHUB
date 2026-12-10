@@ -1580,8 +1580,12 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
           ) : sharedUser ? (
             <>
               <span className="group/email min-w-0 flex-1 truncate text-xs text-info" title={sharedUser.email ?? undefined}>
-                <span className="group-hover/email:hidden">{sharedUser.email ? maskEmail(sharedUser.email) : t('note.sharedConfigured')}</span>
-                <span className="hidden group-hover/email:inline">{sharedUser.email ?? t('note.sharedConfigured')}</span>
+                {sharedUser.email ? (
+                  <>
+                    <span className="group-hover/email:hidden">{t('account.syncingWith', { email: maskEmail(sharedUser.email) })}</span>
+                    <span className="hidden group-hover/email:inline">{t('account.syncingWith', { email: sharedUser.email })}</span>
+                  </>
+                ) : t('note.sharedConfigured')}
               </span>
               <span
                 className={`max-w-[60%] shrink-0 overflow-hidden text-ellipsis whitespace-nowrap text-right text-xs text-info transition-opacity duration-150 ${showSharedSyncNotice ? 'opacity-100' : 'opacity-0'}`}

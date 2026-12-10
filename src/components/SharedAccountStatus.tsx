@@ -7,6 +7,7 @@ import {
   signInToSharedNotes,
   signOutOfSharedNotes,
 } from '../services/firebaseSharedNotes';
+import { maskEmail } from '../services/sharedLinks';
 
 function firebaseErrorCode(error: unknown): string {
   if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') return error.code;
@@ -74,8 +75,9 @@ export function SharedAccountStatus() {
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-info">
           <span className="size-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
           <CloudIcon />
-          <span className="min-w-0 truncate" title={user.email ?? undefined}>
-            {t('account.syncingWith', { email: user.email ?? '' })}
+          <span className="group/email min-w-0 truncate" title={user.email ?? undefined}>
+            <span className="group-hover/email:hidden">{t('account.syncingWith', { email: maskEmail(user.email ?? '') })}</span>
+            <span className="hidden group-hover/email:inline">{t('account.syncingWith', { email: user.email ?? '' })}</span>
           </span>
           <button
             type="button"
