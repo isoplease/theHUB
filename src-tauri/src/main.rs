@@ -4,6 +4,8 @@ mod convert;
 mod pdf_pages;
 #[cfg(target_os = "windows")]
 mod joystick;
+#[cfg(target_os = "windows")]
+mod pixelperch;
 mod startup;
 #[cfg(target_os = "windows")]
 mod text_grab;
@@ -846,6 +848,7 @@ mod windows_work_area {
         fn SetWindowPos(window: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
         fn FindWindowW(class: *const u16, title: *const u16) -> isize;
         fn FindWindowExW(parent: isize, after: isize, class: *const u16, title: *const u16) -> isize;
+        fn ShowWindow(window: isize, command: i32) -> i32;
     }
 
     /// Pencereyi odak almadan en-ustte (gorev cubugunun ustunde) tutar.
@@ -863,7 +866,8 @@ mod windows_work_area {
             let mut buffer = [0u16; 64];
             let length = unsafe { GetClassNameW(above, buffer.as_mut_ptr(), 64) }.max(0) as usize;
             let class = String::from_utf16_lossy(&buffer[..length]);
-            if class == "Shell_TrayWnd" || class == "Shell_SecondaryTrayWnd" {
+            // PixelPerch's dock replaces the taskbar; our strip may sit in it.
+            if class == "Shell_TrayWnd" || class == "Shell_SecondaryTrayWnd" || class == "PixelPerchBar" {
                 covered = true;
                 break;
             }
@@ -878,6 +882,24 @@ mod windows_work_area {
         const SWP_NOACTIVATE: u32 = 0x0010;
         unsafe {
             SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        }
+    }
+
+    /// Moves and sizes a window without activating it or changing its z-order.
+    pub fn place(window: isize, x: i32, y: i32, width: u32, height: u32) {
+        const SWP_NOZORDER: u32 = 0x0004;
+        const SWP_NOACTIVATE: u32 = 0x0010;
+        unsafe {
+            SetWindowPos(window, 0, x, y, width as i32, height as i32, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    /// Shows or hides a window without taking the focus from the app in front.
+    pub fn show_quietly(window: isize, show: bool) {
+        const SW_HIDE: i32 = 0;
+        const SW_SHOWNOACTIVATE: i32 = 4;
+        unsafe {
+            ShowWindow(window, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
         }
     }
 
@@ -1095,8 +1117,11 @@ fn start_horus_taskbar_sync(app: tauri::AppHandle) {
     thread::spawn(move || {
         let mut previous: Option<(i32, i32, u32)> = None;
         let mut last_reflow = Instant::now();
+        let mut pixelperch = PixelPerchDocking::default();
         loop {
-            thread::sleep(Duration::from_millis(300));
+            // Inside PixelPerch's dock the strip follows it closely.
+            let docked = pixelperch.step(&app);
+            thread::sleep(Duration::from_millis(if docked.is_empty() { 300 } else { 120 }));
             let request = read_horus_taskbar_request();
             let current = request.map(|request| (request.monitor_x, request.monitor_y, request.width));
             if current == previous && last_reflow.elapsed() < Duration::from_secs(1) { continue; }
@@ -1106,6 +1131,7 @@ fn start_horus_taskbar_sync(app: tauri::AppHandle) {
             if !taskbar_mode() { continue; }
             for (label, window) in app.webview_windows() {
                 if label != "main" && !label.starts_with("strip") { continue; }
+                if docked.contains(&label) { continue; }
                 if !window.is_visible().unwrap_or(false) { continue; }
                 let Ok(position) = window.outer_position() else { continue };
                 let Some(geometry) = windows_work_area::taskbar_geometry(position.x, position.y) else { continue };
@@ -1127,6 +1153,108 @@ fn start_horus_taskbar_sync(app: tauri::AppHandle) {
             }
         }
     });
+}
+
+/// Whether a strip sits in PixelPerch's dock (see `pixelperch.rs`).
+static PIXELPERCH_DOCKED: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn get_pixelperch_docked() -> bool {
+    PIXELPERCH_DOCKED.load(Ordering::Acquire)
+}
+
+/// Puts the taskbar strips into the room PixelPerch's dock keeps for them.
+#[cfg(target_os = "windows")]
+#[derive(Default)]
+struct PixelPerchDocking {
+    /// Strips in a slot at the last step.
+    docked: std::collections::HashSet<String>,
+    /// Strips hidden because PixelPerch's dock is tucked away or gone.
+    hidden: std::collections::HashSet<String>,
+}
+
+#[cfg(target_os = "windows")]
+impl PixelPerchDocking {
+    /// Asks PixelPerch for room, then puts each strip into its slot. Returns
+    /// the strips that are in one; the rest stay where the loop puts them.
+    fn step(&mut self, app: &tauri::AppHandle) -> std::collections::HashSet<String> {
+        let taskbar = taskbar_mode();
+        pixelperch::ask(match (taskbar, get_strip_collapsed()) {
+            (false, _) => 0,
+            (true, true) => pixelperch::COLLAPSED_WIDTH,
+            (true, false) => pixelperch::EXPANDED_WIDTH,
+        });
+        let slots = if taskbar { pixelperch::slots() } else { Vec::new() };
+        let mut docked = std::collections::HashSet::new();
+        for (label, window) in app.webview_windows() {
+            if label != "main" && !label.starts_with("strip") {
+                continue;
+            }
+            let ours = self.hidden.contains(&label);
+            if !ours && !window.is_visible().unwrap_or(false) {
+                continue;
+            }
+            let (Ok(handle), Ok(position)) = (window.hwnd(), window.outer_position()) else { continue };
+            let handle = handle.0 as isize;
+            let monitor = windows_work_area::taskbar_geometry(position.x, position.y).map(|g| g.monitor);
+            let slot = monitor.and_then(|m| slots.iter().find(|slot| slot.on(m)).copied());
+            let Some(slot) = slot else {
+                if self.hidden.remove(&label) {
+                    windows_work_area::show_quietly(handle, true);
+                }
+                // Not after a switch to the side layout: that placed the window itself.
+                if self.docked.contains(&label) && taskbar {
+                    restore_strip(&label, &window);
+                }
+                continue;
+            };
+            docked.insert(label.clone());
+            if !slot.shown {
+                if !ours {
+                    windows_work_area::show_quietly(handle, false);
+                    self.hidden.insert(label);
+                }
+                continue;
+            }
+            let size = window.outer_size().ok();
+            if size.map(|s| (s.width, s.height)) != Some((slot.width(), slot.height()))
+                || (position.x, position.y) != (slot.left, slot.top)
+            {
+                windows_work_area::place(handle, slot.left, slot.top, slot.width(), slot.height());
+            }
+            if self.hidden.remove(&label) {
+                windows_work_area::show_quietly(handle, true);
+            }
+            windows_work_area::raise_topmost(handle);
+        }
+        self.docked = docked.clone();
+        let now = !docked.is_empty();
+        if PIXELPERCH_DOCKED.swap(now, Ordering::AcqRel) != now {
+            let _ = tauri::Emitter::emit(app, "pixelperch-docked", now);
+        }
+        docked
+    }
+}
+
+/// A strip leaving PixelPerch's dock gets its own size back, at the place
+/// it has over Windows' taskbar; the strip loop takes it from there.
+#[cfg(target_os = "windows")]
+fn restore_strip(label: &str, window: &tauri::WebviewWindow) {
+    let Ok(Some(monitor)) = window.current_monitor() else { return };
+    let origin = (monitor.position().x, monitor.position().y);
+    let Some(bounds) = default_dock_state(monitor.scale_factor(), true, false, origin, 1.0) else { return };
+    let (mut x, mut width) = (bounds.x, bounds.width);
+    if let Ok(mut guard) = STRIPS_COLLAPSED.lock() {
+        if guard.0 {
+            // Collapsed: only the button, and the full width kept for growing.
+            guard.1.get_or_insert_with(Default::default).insert(label.to_string(), width);
+            let short = (52.0 * monitor.scale_factor()).round() as u32;
+            x += width as i32 - short as i32;
+            width = short;
+        }
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(width, bounds.height));
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, bounds.y));
 }
 
 /// Ilk acilista pencereyi birincil ekranin calisma alaninin sag kenarina,
@@ -1889,7 +2017,12 @@ fn set_strip_collapsed(app: tauri::AppHandle, collapsed: bool) -> Result<(), Str
     let mut guard = STRIPS_COLLAPSED.lock().map_err(|e| e.to_string())?;
     guard.0 = collapsed;
     let widths = guard.1.get_or_insert_with(Default::default);
+    // In PixelPerch's dock the strip loop sizes the strips to their slots.
+    let docked = PIXELPERCH_DOCKED.load(Ordering::Acquire);
     for (label, window) in app.webview_windows() {
+        if docked {
+            break;
+        }
         if label != "main" && !label.starts_with("strip") {
             continue;
         }
@@ -2191,6 +2324,7 @@ fn main() {
             text_grab::grab_finish,
             set_strip_collapsed,
             get_strip_collapsed,
+            get_pixelperch_docked,
             begin_panel_drag,
             drag_panel,
             fit_panel,
@@ -2431,6 +2565,9 @@ fn main() {
         .expect("error while running tauri application");
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
+            // PixelPerch's dock gives our room back.
+            #[cfg(target_os = "windows")]
+            pixelperch::ask(0);
             if let Some(diagnostics) = app.try_state::<Arc<DiagnosticsState>>() {
                 diagnostics.mark_clean_exit();
             }

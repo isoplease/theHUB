@@ -14,6 +14,7 @@ theHUB is a native Windows desktop workspace built with Tauri, React, TypeScript
 - Media session controls, multi-monitor taskbar strips, a floating panel, and a joystick menu for file conversion (Word/PDF)
 - Ctrl+Alt+X screen text capture with Windows OCR
 - Ctrl+F12 shows or hides theHUB; when it shows theHUB, the cursor is ready on a new line at the end of Quick Note I (in taskbar mode the notes panel opens)
+- With PixelPerch's dock replacing the Windows taskbar and its "theHUB on the dock" setting on, the taskbar (mini) layout sits at the dock's right end as part of it; the arrow opens the whole bar there (see `src-tauri/src/pixelperch.rs`)
 - Drag-and-drop card ordering with a persistent single-column layout
 - Turkish and English interface languages
 - Dark and light themes, custom colors, background transparency, and an optional frameless window

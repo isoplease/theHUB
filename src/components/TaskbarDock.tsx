@@ -67,6 +67,15 @@ export const BUTTON = 'grid h-9 min-w-9 cursor-pointer place-items-center rounde
 export function TaskbarDock({ active, onActiveChange, onSwitchLayout, monitorCount, onNextMonitor, media }: TaskbarDockProps) {
   const { t } = useLanguage();
   const [collapsed, setCollapsed] = useState(false);
+  // Inside PixelPerch's dock the strip draws no glass of its own: the dock's shows through.
+  const [docked, setDocked] = useState(false);
+  useEffect(() => {
+    const stop = listen<boolean>('pixelperch-docked', (event) => setDocked(event.payload));
+    void invoke<boolean>('get_pixelperch_docked').then(setDocked).catch(() => undefined);
+    return () => {
+      void stop.then((dispose) => dispose());
+    };
+  }, []);
   useEffect(() => {
     const stop = listen<boolean>('strip-collapsed', (event) => setCollapsed(event.payload));
     void invoke<boolean>('get_strip_collapsed')
@@ -98,19 +107,23 @@ export function TaskbarDock({ active, onActiveChange, onSwitchLayout, monitorCou
       <span className={`inline-block transition-transform duration-200 motion-reduce:transition-none ${collapsed ? 'rotate-90' : '-rotate-90'}`}>{ICONS.collapse}</span>
     </button>
   );
+  const frame = docked
+    ? 'fixed inset-0 flex items-center justify-center overflow-hidden bg-transparent font-sans text-body antialiased'
+    : 'fixed inset-0 flex items-end justify-end bg-transparent font-sans text-body antialiased';
+  const glass = 'rounded-xl border border-theme-border bg-card/90 backdrop-blur-md shadow-[var(--shadow)]';
   if (collapsed) {
     return (
-      <div className="fixed inset-0 flex items-end justify-end bg-transparent font-sans text-body antialiased">
-        <nav className="mb-1 flex h-10 w-12 shrink-0 items-center justify-center rounded-xl border border-theme-border bg-card/90 backdrop-blur-md shadow-[var(--shadow)]" aria-label="theHUB">
+      <div className={frame}>
+        <nav className={`flex h-10 shrink-0 items-center justify-center ${docked ? 'w-full' : `mb-1 w-12 ${glass}`}`} aria-label="theHUB">
           {toggle}
         </nav>
       </div>
     );
   }
   return (
-    <div className="fixed inset-0 flex items-end justify-end bg-transparent font-sans text-body antialiased">
+    <div className={frame}>
       <nav
-        className="mb-1 flex h-10 w-[400px] shrink-0 items-center gap-0 rounded-xl border border-theme-border bg-card/90 px-1 backdrop-blur-md shadow-[var(--shadow)]"
+        className={`flex h-10 shrink-0 items-center gap-0 px-1 ${docked ? 'w-full' : `mb-1 w-[400px] ${glass}`}`}
         aria-label="theHUB"
       >
         {TABS.map((tab) => {
