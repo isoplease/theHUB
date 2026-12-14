@@ -104,7 +104,8 @@ export function TaskbarDock({ active, onActiveChange, onSwitchLayout, monitorCou
       aria-expanded={!collapsed}
       onClick={toggleCollapsed}
     >
-      <span className={`inline-block transition-transform duration-200 motion-reduce:transition-none ${collapsed ? 'rotate-90' : '-rotate-90'}`}>{ICONS.collapse}</span>
+      {/* In PixelPerch's dock the bar opens from the dock's end, so the arrows point the other way. */}
+      <span className={`inline-block transition-transform duration-200 motion-reduce:transition-none ${collapsed !== docked ? 'rotate-90' : '-rotate-90'}`}>{ICONS.collapse}</span>
     </button>
   );
   const frame = docked
