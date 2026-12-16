@@ -558,6 +558,8 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   const lastEditAtRef = useRef<string | null>(null);
   const sharedUserRef = useRef<User | null>(null);
   const sharedRevisionRef = useRef(0);
+  // Content of the V save that is on its way to Firestore (its echo must not touch the editor).
+  const pendingSharedContentRef = useRef<string | null>(null);
   const sharedSyncNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectionRef = useRef<Range | null>(null);
   const savedMessageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -620,6 +622,8 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   useEffect(() => {
     if (workspaceId !== 5 || !sharedUser) return;
     let active = true;
+    sharedRevisionRef.current = 0;
+    pendingSharedContentRef.current = null;
     const unsubscribe = subscribeToSharedNote(
       sharedUser,
       (snapshot, fromCache) => {
@@ -640,6 +644,18 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         }
 
         const normalized = normalizeStoredNote(snapshot.content);
+        // Our own save coming back (or an older copy): the editor already has it or newer
+        // text, so only the status changes. Rewriting the editor here moved the caret to
+        // the start and dropped what was typed after the save began.
+        const isOwnEcho = snapshot.revision <= sharedRevisionRef.current
+          || (pendingSharedContentRef.current !== null && snapshot.content === pendingSharedContentRef.current);
+        if (isOwnEcho) {
+          setSharedNoteLoaded(true);
+          setSharedSyncError('');
+          setSharedSyncStatus(snapshot.hasPendingWrites || pendingSharedContentRef.current !== null ? 'pending' : 'synced');
+          if (snapshot.revision === sharedRevisionRef.current) setSavedAt(snapshot.updatedAt);
+          return;
+        }
         const currentEditorContent = editorRef.current
           ? `${RICH_NOTE_PREFIX}${sanitizeNoteHtml(editorRef.current.innerHTML)}`
           : contentRef.current;
@@ -806,13 +822,17 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
     };
   }, []);
 
+  // Drop hidden-line marks beyond the last line only after the user edits the note.
+  // While a note is still loading (V waits for Firestore) the editor is briefly empty,
+  // and pruning then would forget every hidden line on restart.
   useEffect(() => {
-    if (noteLineGeometries.length === 0) return;
+    if (noteLineGeometries.length === 0 || !hasUserEditedRef.current) return;
+    if (workspaceId === 5 ? !sharedNoteLoaded : !localNoteReady) return;
     setConcealedNoteLines((current) => {
       const valid = new Set(Array.from(current).filter((index) => index < noteLineGeometries.length));
       return valid.size === current.size ? current : valid;
     });
-  }, [noteLineGeometries.length]);
+  }, [noteLineGeometries.length, workspaceId, sharedNoteLoaded, localNoteReady]);
 
   useEffect(() => {
     window.localStorage.setItem(
@@ -1267,7 +1287,12 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
           if (!user) throw new Error('Shared note sign-in is required');
           flashSharedSyncNotice();
           setSharedSyncStatus('pending');
-          sharedRevisionRef.current = await saveSharedNote(user, currentContent, sharedRevisionRef.current);
+          pendingSharedContentRef.current = currentContent;
+          try {
+            sharedRevisionRef.current = await saveSharedNote(user, currentContent, sharedRevisionRef.current);
+          } finally {
+            if (pendingSharedContentRef.current === currentContent) pendingSharedContentRef.current = null;
+          }
           updatedAt = new Date().toISOString();
           setSharedConflict(null);
           setSharedSyncError('');
@@ -1282,7 +1307,12 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
           }
         }
         persistedContentRef.current = currentContent;
-        hasUserEditedRef.current = false;
+        // Typing may have continued while the save was running: keep those edits marked
+        // as unsaved so an incoming snapshot can never replace them.
+        const editorNow = editorRef.current
+          ? `${RICH_NOTE_PREFIX}${sanitizeNoteHtml(editorRef.current.innerHTML)}`
+          : currentContent;
+        if (editorNow === currentContent) hasUserEditedRef.current = false;
         if (showConfirmation) manuallySavedContentRef.current = currentContent;
         updateSaveIndicator();
         setSavedAt(updatedAt);
