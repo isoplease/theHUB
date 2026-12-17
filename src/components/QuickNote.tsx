@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -27,10 +27,12 @@ import { useLanguage } from '../i18n';
 import { VisibilityToggle } from './VisibilityToggle';
 import SharedLinksBoard from './SharedLinksBoard';
 import { maskEmail } from '../services/sharedLinks';
+import { keysFromLineIndices, noteLineKeys, sanitizeConcealedKeys } from '../services/noteLineKeys';
 
 const RICH_NOTE_PREFIX = 'dashboard-rich-note-v1:';
 const NOTE_HEIGHT_KEY = 'dashboard-quick-note-height-v1';
 const CONCEALED_NOTE_LINES_KEY = 'dashboard-quick-note-concealed-lines-v1';
+const CONCEALED_NOTE_LINE_KEYS_KEY = 'dashboard-quick-note-concealed-line-keys-v2';
 const ACTIVE_NOTE_WORKSPACE_KEY = 'dashboard-quick-note-active-workspace-v1';
 
 /** Window event (Ctrl+F12 when theHUB comes forward): open workspace I and put the cursor on a new line at its end. */
@@ -57,6 +59,16 @@ function workspaceStorageKey(baseKey: string, workspaceId: NoteWorkspaceId): str
   return workspaceId === 1 ? baseKey : `${baseKey}-${workspaceId}`;
 }
 
+// Returns null when no text-based list was saved yet (then the old line-number list is converted).
+function loadConcealedLineKeys(workspaceId: NoteWorkspaceId): Set<string> | null {
+  try {
+    const raw = window.localStorage.getItem(workspaceStorageKey(CONCEALED_NOTE_LINE_KEYS_KEY, workspaceId));
+    return raw === null ? null : new Set(sanitizeConcealedKeys(JSON.parse(raw)));
+  } catch {
+    return new Set();
+  }
+}
+
 function loadConcealedNoteLines(workspaceId: NoteWorkspaceId): Set<number> {
   try {
     const stored = JSON.parse(window.localStorage.getItem(
@@ -76,6 +88,8 @@ interface NoteLineGeometry {
   left: number;
   width: number;
   height: number;
+  /** The text shown on this visual line; used to remember hidden lines. */
+  text: string;
 }
 
 interface NoteCaretGeometry {
@@ -390,6 +404,32 @@ function getConcealedNoteLines(editor: HTMLElement | null): string[] {
   return lines.some(Boolean) ? lines : [];
 }
 
+// Offsets where a wrapped text node continues on the next visual line, one per extra rect.
+function wrappedLineStarts(textNode: Node, rects: readonly DOMRect[]): number[] {
+  const length = (textNode.textContent ?? '').length;
+  const range = document.createRange();
+  const topAt = (offset: number) => {
+    range.setStart(textNode, offset);
+    range.setEnd(textNode, Math.min(offset + 1, length));
+    return range.getBoundingClientRect().top;
+  };
+  const starts: number[] = [];
+  let low = 0;
+  for (let index = 1; index < rects.length; index += 1) {
+    const targetTop = rects[index].top - 1;
+    let lo = low;
+    let hi = length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (topAt(mid) >= targetTop) hi = mid;
+      else lo = mid + 1;
+    }
+    starts.push(lo);
+    low = lo;
+  }
+  return starts;
+}
+
 function measureNoteLines(editor: HTMLElement | null): NoteLineGeometry[] {
   if (!editor) return [];
   const editorRect = editor.getBoundingClientRect();
@@ -398,10 +438,13 @@ function measureNoteLines(editor: HTMLElement | null): NoteLineGeometry[] {
 
   while (walker.nextNode()) {
     const textNode = walker.currentNode;
-    if (!(textNode.textContent ?? '').replaceAll(CARET_SENTINEL, '').trim()) continue;
+    const content = textNode.textContent ?? '';
+    if (!content.replaceAll(CARET_SENTINEL, '').trim()) continue;
     const range = document.createRange();
     range.selectNodeContents(textNode);
-    Array.from(range.getClientRects()).forEach((rect) => {
+    const rects = Array.from(range.getClientRects());
+    const starts = rects.length > 1 ? [0, ...wrappedLineStarts(textNode, rects), content.length] : [0, content.length];
+    rects.forEach((rect, index) => {
       if (rect.width < 1 || rect.height < 1) return;
       fragments.push({
         top: rect.top - editorRect.top,
@@ -409,6 +452,7 @@ function measureNoteLines(editor: HTMLElement | null): NoteLineGeometry[] {
         right: rect.right - editorRect.left,
         width: rect.width,
         height: rect.height,
+        text: content.slice(starts[index] ?? 0, starts[index + 1] ?? content.length).replaceAll(CARET_SENTINEL, ''),
       });
     });
   }
@@ -426,6 +470,7 @@ function measureNoteLines(editor: HTMLElement | null): NoteLineGeometry[] {
     existing.right = Math.max(existing.right, fragment.right);
     existing.width = existing.right - existing.left;
     existing.height = bottom - existing.top;
+    existing.text += fragment.text;
   });
 
   return lines.map(({ right: _right, ...line }) => line);
@@ -525,9 +570,14 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   const [concealedLines, setConcealedLines] = useState<string[]>([]);
   const [noteLineGeometries, setNoteLineGeometries] = useState<NoteLineGeometry[]>([]);
   const [highlightedCaretGeometry, setHighlightedCaretGeometry] = useState<NoteCaretGeometry | null>(null);
-  const [concealedNoteLines, setConcealedNoteLines] = useState<Set<number>>(
-    () => loadConcealedNoteLines(workspaceId),
-  );
+  const [initialConcealed] = useState(() => {
+    const keys = loadConcealedLineKeys(workspaceId);
+    return { keys, legacy: keys === null ? Array.from(loadConcealedNoteLines(workspaceId)) : null };
+  });
+  const [concealedLineKeys, setConcealedLineKeys] = useState<Set<string>>(() => initialConcealed.keys ?? new Set());
+  // Old saves kept line numbers; they are turned into text keys once the note has loaded.
+  const legacyConcealedLinesRef = useRef<number[] | null>(initialConcealed.legacy);
+  const lineKeys = useMemo(() => noteLineKeys(noteLineGeometries.map((line) => line.text)), [noteLineGeometries]);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [sharedUser, setSharedUser] = useState<User | null>(null);
@@ -822,24 +872,45 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
     };
   }, []);
 
-  // Drop hidden-line marks beyond the last line only after the user edits the note.
+  const noteContentReady = workspaceId === 5 ? sharedNoteLoaded : localNoteReady;
+
+  // Convert the old line-number list once the note is on screen.
+  useEffect(() => {
+    const legacy = legacyConcealedLinesRef.current;
+    if (!legacy || !noteContentReady || lineKeys.length === 0) return;
+    legacyConcealedLinesRef.current = null;
+    setConcealedLineKeys(new Set(keysFromLineIndices(legacy, lineKeys)));
+    try {
+      window.localStorage.removeItem(workspaceStorageKey(CONCEALED_NOTE_LINES_KEY, workspaceId));
+    } catch {
+      // Storage is best-effort.
+    }
+  }, [noteContentReady, lineKeys, workspaceId]);
+
+  // Forget hidden marks for lines that no longer exist, only after the user edits the note.
   // While a note is still loading (V waits for Firestore) the editor is briefly empty,
   // and pruning then would forget every hidden line on restart.
   useEffect(() => {
-    if (noteLineGeometries.length === 0 || !hasUserEditedRef.current) return;
-    if (workspaceId === 5 ? !sharedNoteLoaded : !localNoteReady) return;
-    setConcealedNoteLines((current) => {
-      const valid = new Set(Array.from(current).filter((index) => index < noteLineGeometries.length));
+    if (lineKeys.length === 0 || !hasUserEditedRef.current || !noteContentReady) return;
+    if (legacyConcealedLinesRef.current) return;
+    const present = new Set(lineKeys);
+    setConcealedLineKeys((current) => {
+      const valid = new Set(Array.from(current).filter((key) => present.has(key)));
       return valid.size === current.size ? current : valid;
     });
-  }, [noteLineGeometries.length, workspaceId, sharedNoteLoaded, localNoteReady]);
+  }, [lineKeys, noteContentReady]);
 
   useEffect(() => {
-    window.localStorage.setItem(
-      workspaceStorageKey(CONCEALED_NOTE_LINES_KEY, workspaceId),
-      JSON.stringify(Array.from(concealedNoteLines).sort((left, right) => left - right)),
-    );
-  }, [concealedNoteLines, workspaceId]);
+    if (legacyConcealedLinesRef.current) return;
+    try {
+      window.localStorage.setItem(
+        workspaceStorageKey(CONCEALED_NOTE_LINE_KEYS_KEY, workspaceId),
+        JSON.stringify(Array.from(concealedLineKeys)),
+      );
+    } catch {
+      // Storage is best-effort.
+    }
+  }, [concealedLineKeys, workspaceId]);
 
   const updateSaveIndicator = () => {
     const hasUnsavedChanges = contentRef.current !== manuallySavedContentRef.current;
@@ -1492,10 +1563,13 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   };
 
   const toggleNoteLineVisibility = (lineIndex: number) => {
-    setConcealedNoteLines((current) => {
+    const key = lineKeys[lineIndex];
+    if (!key) return;
+    legacyConcealedLinesRef.current = null;
+    setConcealedLineKeys((current) => {
       const next = new Set(current);
-      if (next.has(lineIndex)) next.delete(lineIndex);
-      else next.add(lineIndex);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
@@ -1685,7 +1759,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         )}
         {!noteConcealed && noteLineGeometries.map((line, index) => {
           if (line.top + line.height <= 1 || line.top >= editorHeightRef.current - 1) return null;
-          const concealed = concealedNoteLines.has(index);
+          const concealed = concealedLineKeys.has(lineKeys[index] ?? '');
           const buttonTop = Math.max(2, line.top + (line.height - 18) / 2);
           const buttonLeft = Math.min(
             line.left + line.width + 5,

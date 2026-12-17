@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { useLanguage, type TranslationKey } from '../i18n';
 
 type Tool = 'pen' | 'marker' | 'rect' | 'arrow' | 'crop' | 'blur' | 'pixelate';
@@ -171,8 +172,12 @@ export function ScreenshotTool({ dragHandle }: ScreenshotToolProps) {
     };
   };
 
-  const paintGesture = (ctx: CanvasRenderingContext2D, end: Point, showSelection = true) => {
-    const gesture = gestureRef.current;
+  const paintGesture = (
+    ctx: CanvasRenderingContext2D,
+    end: Point,
+    showSelection = true,
+    gesture = gestureRef.current,
+  ) => {
     if (!gesture) return;
     const canvas = ctx.canvas;
     const unit = Math.max(2, canvas.width / 400);
@@ -299,7 +304,9 @@ export function ScreenshotTool({ dragHandle }: ScreenshotToolProps) {
       canvas.height = height;
       ctx.putImageData(cropped, 0, 0);
     } else {
-      paintGesture(ctx, end, false);
+      // The gesture is passed in: gestureRef is already cleared, and reading it here left
+      // the last preview (with the white dashed selection frame) baked into the image.
+      paintGesture(ctx, end, false, gesture);
     }
     setUndoCount(undoRef.current.length);
     scheduleSave();
@@ -315,6 +322,23 @@ export function ScreenshotTool({ dragHandle }: ScreenshotToolProps) {
     ctx.putImageData(previous, 0, 0);
     setUndoCount(undoRef.current.length);
     scheduleSave();
+  };
+
+  const saveAs = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !isTauri()) return;
+    try {
+      const path = await saveDialog({
+        defaultPath: fileNameRef.current || fileStamp(),
+        filters: [{ name: 'PNG', extensions: ['png'] }],
+      });
+      if (!path) return;
+      const data = await canvasToBase64(canvas);
+      const savedPath = await invoke<string>('save_screenshot_as', { path, data });
+      setStatus(t('screenshot.saved', { path: savedPath }));
+    } catch (error) {
+      setStatus(t('screenshot.saveFailed', { error: String(error) }));
+    }
   };
 
   const copy = async () => {
@@ -346,6 +370,7 @@ export function ScreenshotTool({ dragHandle }: ScreenshotToolProps) {
           <>
             <button type="button" className={buttonClass} disabled={undoCount === 0} onClick={undo}>{t('screenshot.undo')}</button>
             <button type="button" className={buttonClass} onClick={() => void copy()}>{t('screenshot.copy')}</button>
+            <button type="button" className={buttonClass} onClick={() => void saveAs()}>{t('screenshot.saveAs')}</button>
           </>
         )}
       </div>

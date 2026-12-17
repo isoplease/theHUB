@@ -2276,6 +2276,45 @@ fn save_screenshot(app: tauri::AppHandle, filename: String, data: String) -> Res
     Ok(target.to_string_lossy().into_owned())
 }
 
+/// "Save as" for the screenshot card: writes the PNG to a path the user picked in
+/// the save dialog. Only absolute .png paths and real PNG data are accepted.
+#[tauri::command]
+fn save_screenshot_as(path: String, data: String) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    if data.len() > 80_000_000 {
+        return Err("Görüntü çok büyük".to_string());
+    }
+    let target = PathBuf::from(&path);
+    let is_png = target
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+    if !target.is_absolute() || !is_png || target.file_name().is_none() {
+        return Err("Geçersiz kayıt yolu".to_string());
+    }
+    let bytes = STANDARD.decode(data.as_bytes()).map_err(|e| e.to_string())?;
+    if bytes.len() < 8 || bytes[..8] != [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
+        return Err("PNG değil".to_string());
+    }
+    let parent = target
+        .parent()
+        .ok_or_else(|| "Geçersiz kayıt yolu".to_string())?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let temporary = target.with_extension("png.tmp");
+    fs::write(&temporary, bytes).map_err(|e| e.to_string())?;
+    if target.exists() {
+        fs::remove_file(&target).map_err(|e| {
+            let _ = fs::remove_file(&temporary);
+            e.to_string()
+        })?;
+    }
+    fs::rename(&temporary, &target).map_err(|e| {
+        let _ = fs::remove_file(&temporary);
+        e.to_string()
+    })?;
+    Ok(target.to_string_lossy().into_owned())
+}
+
 fn main() {
     let app = tauri::Builder::default()
         // Ikinci kopya acilmasin; var olan pencere one gelsin.
@@ -2331,6 +2370,7 @@ fn main() {
             capture_screen,
             screenshot_monitors,
             save_screenshot,
+            save_screenshot_as,
             open_shortcut_path,
             open_shortcut_url,
             get_shortcut_icon,
