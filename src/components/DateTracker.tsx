@@ -17,6 +17,7 @@ import {
   deleteSharedDateEvent,
   SharedDateEventsFullError,
   subscribeToSharedDateEvents,
+  updateSharedDateEvent,
 } from '../services/firebaseSharedDates';
 import {
   firebaseSharedNotesConfigured,
@@ -58,6 +59,8 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
   const [loading, setLoading] = useState(true);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [shared, setShared] = useState(false);
   const [sharedUser, setSharedUser] = useState<User | null>(null);
@@ -176,7 +179,15 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
       showTemporaryError(t('dateTracker.invalidDate'));
       return;
     }
-    if (!indefinite && date < todayKey) {
+    const editingItem = editingId ? visibleEvents.find((item) => item.id === editingId) : undefined;
+    if (editingId && !editingItem) {
+      cancelEdit();
+      showTemporaryError(t('dateTracker.editMissing'));
+      return;
+    }
+    // An existing date that has already passed may keep its date while its name is fixed.
+    const keepsPastDate = !!editingItem && editingItem.date === date && !!editingItem.indefinite === indefinite;
+    if (!indefinite && date < todayKey && !keepsPastDate) {
       showTemporaryError(t('dateTracker.pastDate'));
       return;
     }
@@ -189,7 +200,12 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
       if (!sharedUser) return;
       setSharedBusy(true);
       try {
-        await addSharedDateEvent(sharedUser, normalizedTitle, date, format, indefinite);
+        if (editingId) {
+          await updateSharedDateEvent(sharedUser, editingId, normalizedTitle, date, format, indefinite);
+          cancelEdit();
+        } else {
+          await addSharedDateEvent(sharedUser, normalizedTitle, date, format, indefinite);
+        }
         setTitle('');
         setError('');
       } catch (saveError) {
@@ -205,14 +221,46 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
     }
 
     try {
-      const created = await storageService.addDateEvent(normalizedTitle, date, format, indefinite);
-      setEvents((current) => sortTrackedDateEvents([...current, created]));
+      if (editingId) {
+        const updated = await storageService.updateDateEvent(editingId, normalizedTitle, date, format, indefinite);
+        setEvents((current) => sortTrackedDateEvents(current.map((item) => (item.id === updated.id ? updated : item))));
+        cancelEdit();
+      } else {
+        const created = await storageService.addDateEvent(normalizedTitle, date, format, indefinite);
+        setEvents((current) => sortTrackedDateEvents([...current, created]));
+      }
       setTitle('');
       setError('');
     } catch {
       showTemporaryError(t('dateTracker.saveError'));
     }
   };
+
+  const startEdit = (item: DateEventItem) => {
+    const [itemYear, itemMonth, itemDay] = item.date.split('-').map(Number);
+    setEditingId(item.id);
+    setPendingDeleteId(null);
+    setTitle(item.title);
+    setFormat(item.format);
+    setIndefinite(!!item.indefinite);
+    setYear(itemYear);
+    setMonth(itemMonth);
+    setDay(itemDay);
+    setError('');
+    window.requestAnimationFrame(() => {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+  };
+
+  function cancelEdit() {
+    setEditingId(null);
+    setTitle('');
+    setIndefinite(false);
+    setDay(initialDate.day);
+    setMonth(initialDate.month);
+    setYear(initialDate.year);
+  }
 
   const toggleIndefinite = (checked: boolean) => {
     setIndefinite(checked);
@@ -236,6 +284,7 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
         setEvents((current) => current.filter((item) => item.id !== id));
       }
       setPendingDeleteId(null);
+      if (editingId === id) cancelEdit();
       setError('');
     } catch {
       showTemporaryError(t('dateTracker.deleteError'));
@@ -245,6 +294,7 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
   };
 
   const toggleShared = () => {
+    if (editingId) cancelEdit();
     setShared((current) => !current);
     setPendingDeleteId(null);
     setShowAllEvents(false);
@@ -331,7 +381,7 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
       )}
       {shared && sharedError && <p className="mt-2 text-xs text-red-300" role="alert">{sharedError}</p>}
       <form className="mt-4 space-y-3" onSubmit={(event) => void addEvent(event)}>
-        <input type="text" value={title} maxLength={MAX_DATE_EVENT_TITLE_LENGTH} onChange={(event) => setTitle(event.target.value)} placeholder={t('dateTracker.eventName')} aria-label={t('dateTracker.eventName')} className="w-full rounded-xl border border-theme-border bg-transparent px-3 py-2.5 text-heading outline-none placeholder:text-info focus:ring-2 focus:ring-theme-accent/30" />
+        <input ref={titleInputRef} type="text" value={title} maxLength={MAX_DATE_EVENT_TITLE_LENGTH} onChange={(event) => setTitle(event.target.value)} placeholder={t('dateTracker.eventName')} aria-label={t('dateTracker.eventName')} className="w-full rounded-xl border border-theme-border bg-transparent px-3 py-2.5 text-heading outline-none placeholder:text-info focus:ring-2 focus:ring-theme-accent/30" />
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-grid grid-cols-2 rounded-lg border border-theme-border bg-panel p-0.5" aria-label={t('dateTracker.dateFormat')}>
             {(['dmy', 'mdy'] as const).map((value) => (
@@ -353,9 +403,16 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
         <div className="flex gap-2">
           {format === 'dmy' ? [dateFields.day, dateFields.month, dateFields.year] : [dateFields.month, dateFields.day, dateFields.year]}
         </div>
-        <button type="submit" disabled={!sharedReady || sharedBusy} className="w-full cursor-pointer rounded-xl border border-theme-accent bg-theme-accent px-4 py-2.5 font-semibold text-white shadow-[0_8px_20px_rgba(14,26,69,0.12)] transition-all hover:-translate-y-px hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:brightness-100">
-          {sharedBusy ? '…' : t(shared ? 'dateTracker.sharedAdd' : 'dateTracker.add')}
-        </button>
+        <div className="flex gap-2">
+          <button type="submit" disabled={!sharedReady || sharedBusy} className="min-w-0 flex-1 cursor-pointer rounded-xl border border-theme-accent bg-theme-accent px-4 py-2.5 font-semibold text-white shadow-[0_8px_20px_rgba(14,26,69,0.12)] transition-all hover:-translate-y-px hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:brightness-100">
+            {sharedBusy ? '…' : t(editingId ? 'dateTracker.saveEdit' : shared ? 'dateTracker.sharedAdd' : 'dateTracker.add')}
+          </button>
+          {editingId && (
+            <button type="button" className="shrink-0 cursor-pointer rounded-xl border border-theme-border px-4 py-2.5 font-semibold text-info transition-colors hover:text-heading" onClick={cancelEdit}>
+              {t('common.cancel')}
+            </button>
+          )}
+        </div>
         {error && <p className="text-xs text-red-300" role="alert">{error}</p>}
       </form>
       <div
@@ -374,7 +431,7 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
             ? t(elapsedDays === 1 ? 'dateTracker.dayElapsed' : 'dateTracker.daysElapsed', { count: elapsedDays })
             : days > 0 ? t(days === 1 ? 'dateTracker.dayLeft' : 'dateTracker.daysLeft', { count: days }) : days === 0 ? t('dateTracker.today') : t('dateTracker.expired');
           return (
-            <article key={item.id} className="relative min-h-[50px] border-b border-theme-border/55 py-2 pr-8 last:border-b-0">
+            <article key={item.id} className={`relative min-h-[50px] border-b border-theme-border/55 py-2 pr-14 last:border-b-0 ${editingId === item.id ? 'rounded-lg bg-theme-accent-bg/60 pl-1.5' : ''}`}>
               <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm">
                 <span className="font-semibold text-heading">{formatTrackedDate(item.date, item.format)}</span>
                 <span className="break-words text-info">{item.title}</span>
@@ -384,6 +441,19 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
                 {item.indefinite && <span className="mr-2 text-lg leading-none text-amber-400" aria-hidden="true">∞</span>}
                 <span className="pt-1">{countdown}</span>
               </div>
+              <button
+                type="button"
+                className={`absolute top-2 right-6 grid size-5 cursor-pointer place-items-center rounded transition-colors hover:bg-theme-accent-bg hover:text-heading focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-theme-accent/40 ${editingId === item.id ? 'text-white' : 'text-info'}`}
+                aria-label={t('dateTracker.editNamed', { name: item.title })}
+                aria-pressed={editingId === item.id}
+                title={t('dateTracker.edit')}
+                onClick={() => (editingId === item.id ? cancelEdit() : startEdit(item))}
+              >
+                <svg viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10.75 2.75a1.77 1.77 0 0 1 2.5 2.5L5.5 13 2.5 13.5 3 10.5z" />
+                  <path d="m9.5 4 2.5 2.5" />
+                </svg>
+              </button>
               <button type="button" className="absolute top-2 right-0 grid size-5 cursor-pointer place-items-center rounded text-xs text-red-300 transition-colors hover:bg-red-500/15 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-red-400/40" aria-label={t('dateTracker.deleteNamed', { name: item.title })} aria-expanded={pendingDeleteId === item.id} title={t('common.delete')} onClick={() => setPendingDeleteId((current) => current === item.id ? null : item.id)}>×</button>
               {pendingDeleteId === item.id && (
                 <div className="mt-2 rounded-xl border border-red-400/45 bg-red-500/10 p-2.5" role="alertdialog" aria-label={t('dateTracker.confirmDelete', { name: item.title })}>

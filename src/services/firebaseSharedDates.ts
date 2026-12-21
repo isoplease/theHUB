@@ -66,3 +66,26 @@ export async function addSharedDateEvent(
 export async function deleteSharedDateEvent(user: User, id: string): Promise<void> {
   await updateSharedDateEvents(user, (events) => events.filter((item) => item.id !== id));
 }
+
+export async function updateSharedDateEvent(
+  user: User,
+  id: string,
+  title: string,
+  date: string,
+  format: DateEventFormat,
+  indefinite: boolean,
+): Promise<void> {
+  const normalizedTitle = title.trim();
+  if (!normalizedTitle || normalizedTitle.length > MAX_DATE_EVENT_TITLE_LENGTH) {
+    throw new Error('Invalid date event title');
+  }
+  if (!isValidDateKey(date) || (format !== 'dmy' && format !== 'mdy')) {
+    throw new Error('Invalid date event');
+  }
+  await updateSharedDateEvents(user, (events) => {
+    if (!events.some((item) => item.id === id)) throw new Error('Date event not found');
+    return events.map((item) => (
+      item.id === id ? { ...item, title: normalizedTitle, date, format, indefinite } : item
+    ));
+  });
+}

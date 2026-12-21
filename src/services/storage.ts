@@ -350,6 +350,39 @@ class StorageService {
     return event;
   }
 
+  async updateDateEvent(
+    id: string,
+    title: string,
+    date: string,
+    format: DateEventFormat,
+    indefinite = false,
+  ): Promise<DateEventItem> {
+    await this.init();
+    const normalizedTitle = title.trim();
+    if (!id || id.length > 200) throw new Error('Invalid date event id');
+    if (!normalizedTitle || normalizedTitle.length > MAX_DATE_EVENT_TITLE_LENGTH) {
+      throw new Error('Invalid date event title');
+    }
+    if (!isValidDateKey(date) || (format !== 'dmy' && format !== 'mdy')) {
+      throw new Error('Invalid date event');
+    }
+    return this.run<DateEventItem>('dateEvents', 'readwrite', (store) => new Promise((resolve, reject) => {
+      const read = store.get(id);
+      read.onerror = () => reject(read.error);
+      read.onsuccess = () => {
+        const existing = read.result as DateEventItem | undefined;
+        if (!existing) {
+          reject(new Error('Date event not found'));
+          return;
+        }
+        const updated: DateEventItem = { ...existing, title: normalizedTitle, date, format, indefinite };
+        const write = store.put(updated);
+        write.onerror = () => reject(write.error);
+        write.onsuccess = () => resolve(updated);
+      };
+    }));
+  }
+
   async deleteDateEvent(id: string): Promise<void> {
     await this.init();
     if (!id || id.length > 200) throw new Error('Invalid date event id');

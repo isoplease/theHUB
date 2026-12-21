@@ -315,7 +315,7 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
                           title={link.url}
                           onClick={() => void openLink(link.url, link.title)}
                         >
-                          <span className="shrink-0 text-xs text-heading group-hover/link:text-theme-accent">{link.title}</span>
+                          <span className="shrink-0 text-xs text-heading group-hover/link:text-white">{link.title}</span>
                           <span className="min-w-0 truncate text-[11px] text-info">{link.url}</span>
                         </button>
                         <button
