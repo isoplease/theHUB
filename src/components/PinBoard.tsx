@@ -50,7 +50,6 @@ type Gesture =
 const SIZES: readonly BoardSize[] = ['S', 'L', 'XL'];
 const TEXT_DEFAULT = { w: 260, h: 64 };
 const STICKY_DEFAULT = { w: 220, h: 200 };
-const smallButton = 'cursor-pointer rounded-md border border-theme-border bg-panel px-2 py-1 text-xs text-heading transition-colors hover:border-theme-accent disabled:cursor-not-allowed disabled:opacity-50';
 
 const newId = () => crypto.randomUUID();
 
@@ -79,6 +78,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   const [preview, setPreview] = useState<{ id: string; x: number; y: number; w: number; h: number } | null>(null);
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
+  const [menu, setMenu] = useState<{ x: number; y: number; point: { x: number; y: number }; itemId: string | null } | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<BoardState | null>(null);
@@ -91,6 +91,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   const fittedRef = useRef(false);
   const imageUrlsRef = useRef(imageUrls);
 
+  const boardLoaded = board !== null;
   viewRef.current = view;
   boardRef.current = board;
   imageUrlsRef.current = imageUrls;
@@ -194,14 +195,18 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
     const viewport = viewportRef.current;
     if (!viewport) return undefined;
     const handleWheel = (event: WheelEvent) => {
+      // Zoom the board and keep the page itself from scrolling.
       event.preventDefault();
+      event.stopPropagation();
+      setMenu(null);
       const rect = viewport.getBoundingClientRect();
       const factor = Math.exp(-event.deltaY * 0.0015);
       setView((current) => zoomAt(current, event.clientX - rect.left, event.clientY - rect.top, current.zoom * factor));
     };
     viewport.addEventListener('wheel', handleWheel, { passive: false });
     return () => viewport.removeEventListener('wheel', handleWheel);
-  }, []);
+    // The viewport only exists after the board has loaded, so attach the listener then.
+  }, [boardLoaded]);
 
   const toBoardPoint = (clientX: number, clientY: number) => {
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -238,10 +243,10 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
     if (!text) setEditingId(id);
   };
 
-  const addSticky = () => {
+  const addSticky = (point: { x: number; y: number } | null = null) => {
     const id = newId();
     const color = STICKY_COLORS[(boardRef.current?.items.length ?? 0) % STICKY_COLORS.length];
-    createItem({ id, kind: 'sticky', ...placeAt(null, STICKY_DEFAULT.w, STICKY_DEFAULT.h), ...STICKY_DEFAULT, locked: false, text: '', color });
+    createItem({ id, kind: 'sticky', ...placeAt(point, STICKY_DEFAULT.w, STICKY_DEFAULT.h), ...STICKY_DEFAULT, locked: false, text: '', color });
     setEditingId(id);
   };
 
@@ -297,6 +302,10 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   // Delete removes the selected item (not while typing, never a locked one); Esc steps back.
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && menu) {
+        setMenu(null);
+        return;
+      }
       if (editingId) {
         if (event.key === 'Escape') setEditingId(null);
         return;
@@ -333,12 +342,21 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
 
   const handleViewportPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || gestureRef.current) return;
+    if (menu) {
+      // A click outside the open menu only closes it.
+      setMenu(null);
+      return;
+    }
     startPan(event, false);
   };
 
   const handleItemPointerDown = (event: ReactPointerEvent<HTMLDivElement>, item: BoardItem) => {
     if (event.button !== 0) return;
     event.stopPropagation();
+    if (menu) {
+      setMenu(null);
+      return;
+    }
     if (editingId === item.id) return;
     if (editingId) setEditingId(null);
     setSelectedId(item.id);
@@ -437,8 +455,6 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   };
 
   // ---- item actions ----
-  const selected = board?.items.find((item) => item.id === selectedId) ?? null;
-
   const change = (id: string, patch: Partial<BoardItem>) => {
     const state = boardRef.current;
     if (state) commit(updateItem(state, id, patch));
@@ -476,106 +492,6 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
       role="region"
       aria-label={t('board.title')}
     >
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-theme-border px-2 py-1.5">
-        <span className="mr-1 text-xs font-semibold text-heading">{t('board.title')}</span>
-        <button type="button" className={smallButton} onClick={() => addText(null)}>{t('board.addText')}</button>
-        <button type="button" className={smallButton} onClick={addSticky}>{t('board.addSticky')}</button>
-        <span className="mx-0.5 h-4 w-px bg-theme-border" aria-hidden="true" />
-        <div className="flex overflow-hidden rounded-md border border-theme-border" role="group" aria-label={t('board.size')}>
-          {SIZES.map((size) => (
-            <button
-              key={size}
-              type="button"
-              aria-pressed={board.size === size}
-              className={`cursor-pointer px-2 py-1 text-xs ${board.size === size ? 'bg-theme-accent text-white' : 'bg-panel text-heading hover:bg-theme-accent-bg'}`}
-              onClick={() => {
-                commit(resizeBoard(board, size));
-                const viewport = viewportRef.current;
-                if (viewport) setView(fitView(size, viewport.clientWidth, viewport.clientHeight));
-              }}
-            >
-              {size}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className={smallButton}
-          onClick={() => commit({ ...board, surface: board.surface === 'cork' ? 'whiteboard' : 'cork' })}
-          title={t('board.surface')}
-        >
-          {board.surface === 'cork' ? t('board.cork') : t('board.whiteboard')}
-        </button>
-        <span className="mx-0.5 h-4 w-px bg-theme-border" aria-hidden="true" />
-        <button type="button" className={smallButton} onClick={fitToViewport} title={t('board.fit')}>{Math.round(view.zoom * 100)}%</button>
-        <span className="flex-1" />
-        {variant === 'card' && (
-          <>
-            <button
-              type="button"
-              className="grid size-6 cursor-pointer place-items-center rounded-md text-info hover:bg-theme-accent-bg hover:text-heading"
-              title={t('board.expand')}
-              aria-label={t('board.expand')}
-              onClick={openLarge}
-            >
-              <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-                <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              className="grid size-6 cursor-pointer place-items-center rounded-md text-info hover:bg-theme-accent-bg hover:text-heading"
-              title={t('board.close')}
-              aria-label={t('board.close')}
-              onClick={onClose}
-            >
-              ×
-            </button>
-          </>
-        )}
-      </div>
-
-      {selected && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-theme-border px-2 py-1 text-xs">
-          <button type="button" className={smallButton} aria-pressed={selected.locked} onClick={() => change(selected.id, { locked: !selected.locked })}>
-            {selected.locked ? `🔒 ${t('board.unlock')}` : `🔓 ${t('board.lock')}`}
-          </button>
-          {selected.kind === 'sticky' && STICKY_COLORS.map((color) => (
-            <button
-              key={color}
-              type="button"
-              className={`size-5 cursor-pointer rounded-full border ${selected.color === color ? 'border-heading' : 'border-black/20'}`}
-              style={{ backgroundColor: color }}
-              aria-label={t('board.color')}
-              onClick={() => change(selected.id, { color })}
-            />
-          ))}
-          {selected.kind === 'image' && selected.naturalWidth && selected.naturalHeight && (
-            <button
-              type="button"
-              className={smallButton}
-              disabled={selected.locked}
-              onClick={() => change(selected.id, { w: selected.naturalWidth, h: selected.naturalHeight })}
-              title={t('board.realSizeHint')}
-            >
-              {t('board.realSize')}
-            </button>
-          )}
-          <button
-            type="button"
-            className={`${smallButton} text-red-300`}
-            disabled={selected.locked}
-            onClick={() => {
-              commit(removeItem(board, selected.id));
-              setSelectedId(null);
-            }}
-          >
-            {t('board.delete')}
-          </button>
-          {selected.locked && <span className="text-info">{t('board.lockedHint')}</span>}
-        </div>
-      )}
-
       {error && <p className="px-2 py-1 text-xs text-red-300" role="alert">{error}</p>}
 
       <div
@@ -587,6 +503,16 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
         onPointerCancel={() => {
           setPreview(null);
           finishGesture();
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          const rect = viewportRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          const itemElement = (event.target as HTMLElement).closest<HTMLElement>('[data-board-item]');
+          const itemId = itemElement?.dataset.boardItem ?? null;
+          if (itemId) setSelectedId(itemId);
+          setEditingId(null);
+          setMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, point: toBoardPoint(event.clientX, event.clientY), itemId });
         }}
         onPointerEnter={() => {
           hoverRef.current = true;
@@ -607,6 +533,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
             return (
               <div
                 key={item.id}
+                data-board-item={item.id}
                 className={`absolute ${item.locked ? 'cursor-grab' : 'cursor-move'} ${isSelected ? 'outline-2 outline-offset-2 outline-sky-500' : ''} ${
                   item.kind === 'sticky' ? 'board-sticky rounded-sm p-3 pt-5' : ''
                 } ${item.kind === 'text' ? 'rounded-md p-1.5' : ''}`}
@@ -664,6 +591,135 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
         {board.items.length === 0 && (
           <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-xs text-info">{t('board.emptyHint')}</p>
         )}
+        <span className="pointer-events-none absolute right-2 bottom-1.5 text-[10px] text-info">{Math.round(view.zoom * 100)}%</span>
+        {menu && (() => {
+          const item = menu.itemId ? board.items.find((entry) => entry.id === menu.itemId) ?? null : null;
+          const viewport = viewportRef.current;
+          const menuWidth = 196;
+          const left = Math.max(4, Math.min(menu.x, (viewport?.clientWidth ?? menuWidth) - menuWidth - 4));
+          const top = Math.max(4, Math.min(menu.y, (viewport?.clientHeight ?? 300) - (item ? 190 : 250)));
+          const row = 'flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-heading hover:bg-theme-accent-bg disabled:cursor-not-allowed disabled:opacity-50';
+          const run = (action: () => void) => () => {
+            setMenu(null);
+            action();
+          };
+          return (
+            <div
+              className="absolute z-[100000] flex flex-col gap-0.5 rounded-lg border border-theme-border bg-card p-1 shadow-[var(--shadow)]"
+              style={{ left, top, width: menuWidth }}
+              role="menu"
+              onPointerDown={(event) => event.stopPropagation()}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+              }}
+            >
+              {item ? (
+                <>
+                  <button type="button" role="menuitem" className={row} onClick={run(() => change(item.id, { locked: !item.locked }))}>
+                    {item.locked ? `🔓 ${t('board.unlock')}` : `🔒 ${t('board.lock')}`}
+                  </button>
+                  {item.kind !== 'image' && (
+                    <button type="button" role="menuitem" className={row} disabled={item.locked} onClick={run(() => setEditingId(item.id))}>
+                      ✎ {t('board.edit')}
+                    </button>
+                  )}
+                  {item.kind === 'sticky' && (
+                    <div className="flex gap-1.5 px-2 py-1" role="group" aria-label={t('board.color')}>
+                      {STICKY_COLORS.map((color) => (
+                        <button
+                          key={color}
+                          type="button"
+                          className={`size-5 cursor-pointer rounded-full border ${item.color === color ? 'border-heading' : 'border-black/20'}`}
+                          style={{ backgroundColor: color }}
+                          aria-label={t('board.color')}
+                          onClick={run(() => change(item.id, { color }))}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  {item.kind === 'image' && item.naturalWidth && item.naturalHeight && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={row}
+                      disabled={item.locked}
+                      title={t('board.realSizeHint')}
+                      onClick={run(() => change(item.id, { w: item.naturalWidth, h: item.naturalHeight }))}
+                    >
+                      ⤢ {t('board.realSize')}
+                    </button>
+                  )}
+                  <button type="button" role="menuitem" className={row} onClick={run(() => commit(bringToFront(board, item.id)))}>
+                    ⬆ {t('board.toFront')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${row} text-red-300`}
+                    disabled={item.locked}
+                    title={item.locked ? t('board.lockedHint') : undefined}
+                    onClick={run(() => {
+                      commit(removeItem(board, item.id));
+                      setSelectedId(null);
+                    })}
+                  >
+                    🗑 {t('board.delete')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" role="menuitem" className={row} onClick={run(() => addText(menu.point))}>
+                    ✎ {t('board.addText')}
+                  </button>
+                  <button type="button" role="menuitem" className={row} onClick={run(() => addSticky(menu.point))}>
+                    ▢ {t('board.addSticky')}
+                  </button>
+                  <div className="my-0.5 h-px bg-theme-border" />
+                  <div className="flex items-center gap-1 px-2 py-1" role="group" aria-label={t('board.size')}>
+                    <span className="mr-auto text-xs text-info">{t('board.size')}</span>
+                    {SIZES.map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        aria-pressed={board.size === size}
+                        className={`cursor-pointer rounded px-1.5 py-0.5 text-xs ${board.size === size ? 'bg-theme-accent text-white' : 'text-heading hover:bg-theme-accent-bg'}`}
+                        onClick={run(() => {
+                          commit(resizeBoard(board, size));
+                          if (viewport) setView(fitView(size, viewport.clientWidth, viewport.clientHeight));
+                        })}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={row}
+                    onClick={run(() => commit({ ...board, surface: board.surface === 'cork' ? 'whiteboard' : 'cork' }))}
+                  >
+                    ◧ {board.surface === 'cork' ? t('board.useWhiteboard') : t('board.useCork')}
+                  </button>
+                  <button type="button" role="menuitem" className={row} onClick={run(fitToViewport)}>
+                    ⊡ {t('board.fit')}
+                  </button>
+                  {variant === 'card' && (
+                    <>
+                      <div className="my-0.5 h-px bg-theme-border" />
+                      <button type="button" role="menuitem" className={row} onClick={run(openLarge)}>
+                        ⤢ {t('board.expand')}
+                      </button>
+                      <button type="button" role="menuitem" className={row} onClick={run(() => onClose?.())}>
+                        × {t('board.close')}
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
