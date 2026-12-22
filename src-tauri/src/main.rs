@@ -2276,6 +2276,40 @@ fn save_screenshot(app: tauri::AppHandle, filename: String, data: String) -> Res
     Ok(target.to_string_lossy().into_owned())
 }
 
+/// Opens (or brings back) the large pinboard window: 1300x650, smaller if the screen is.
+/// Must be async: building a window inside a synchronous command deadlocks on Windows
+/// (the new window stays blank and cannot be closed).
+#[tauri::command]
+async fn open_board_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("board") {
+        let _ = window.unminimize();
+        window.show().map_err(|e| e.to_string())?;
+        window.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let (mut width, mut height) = (1300.0_f64, 650.0_f64);
+    if let Some(monitor) = app
+        .get_webview_window("main")
+        .and_then(|main| main.current_monitor().ok().flatten())
+    {
+        let scale = monitor.scale_factor().max(0.5);
+        let area = monitor.work_area();
+        width = width.min(area.size.width as f64 / scale * 0.95);
+        height = height.min(area.size.height as f64 / scale * 0.9);
+    }
+    let url = tauri::WebviewUrl::App("index.html?view=board".into());
+    let window = tauri::WebviewWindowBuilder::new(&app, "board", url)
+        .title("theHUB · Mind Palace")
+        .inner_size(width, height)
+        .min_inner_size(480.0, 320.0)
+        .resizable(true)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// "Save as" for the screenshot card: writes the PNG to a path the user picked in
 /// the save dialog. Only absolute .png paths and real PNG data are accepted.
 #[tauri::command]
@@ -2371,6 +2405,7 @@ fn main() {
             screenshot_monitors,
             save_screenshot,
             save_screenshot_as,
+            open_board_window,
             open_shortcut_path,
             open_shortcut_url,
             get_shortcut_icon,

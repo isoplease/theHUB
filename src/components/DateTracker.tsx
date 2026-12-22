@@ -443,7 +443,7 @@ export function DateTracker({ dragHandle, onEventsChange }: DateTrackerProps) {
               </div>
               <button
                 type="button"
-                className={`absolute top-2 right-6 grid size-5 cursor-pointer place-items-center rounded transition-colors hover:bg-theme-accent-bg hover:text-heading focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-theme-accent/40 ${editingId === item.id ? 'text-white' : 'text-info'}`}
+                className={`absolute top-2 right-6 grid size-5 cursor-pointer place-items-center rounded transition-colors hover:bg-theme-accent-bg hover:text-heading focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-theme-accent/40 ${editingId === item.id ? 'text-heading' : 'text-info'}`}
                 aria-label={t('dateTracker.editNamed', { name: item.title })}
                 aria-pressed={editingId === item.id}
                 title={t('dateTracker.edit')}

@@ -114,6 +114,20 @@
   color: attr(data-note-color type(<color>), #ffffff) !important;
 }
 
+/* Light mode: text coloured white (the dark-mode default) follows the theme instead. */
+:root[data-theme='light'] .quick-note-editor [data-note-color='#ffffff' i],
+:root[data-theme='light'] .quick-note-editor [data-note-color='#fff' i],
+:root[data-theme='light'] .quick-note-editor [data-note-color='#f8fafc' i] {
+  color: var(--text-h) !important;
+}
+
+/* Light mode: pale status colours made for dark cards are darkened so they stay readable. */
+:root[data-theme='light'] :is(.text-red-200, .text-red-300, .text-red-400) { color: #b91c1c; }
+:root[data-theme='light'] :is(.text-amber-100, .text-amber-200, .text-amber-300, .text-amber-400) { color: #a16207; }
+:root[data-theme='light'] :is(.text-emerald-300, .text-emerald-400) { color: #047857; }
+:root[data-theme='light'] :is(.text-sky-200, .text-sky-300) { color: #0369a1; }
+:root[data-theme='light'] .text-slate-100 { color: var(--text-h); }
+
 @keyframes timer-celebration-glow {
   0%,
   100% {
@@ -457,17 +471,18 @@ html:hover::-webkit-scrollbar-thumb {
   display: none;
 }
 
+/* Light mode: soft grey-blue surfaces instead of bright white, easier on the eyes. */
 :root {
-  --text: #1f2937;
+  --text: #1e293b;
   --text-h: #0f172a;
-  --bg: #f4f7fb;
-  --surface: rgba(255, 255, 255, 0.88);
-  --panel: #eef2ff;
-  --border: #dbe4f0;
+  --bg: #d9dfe7;
+  --surface: rgba(229, 234, 241, 0.95);
+  --panel: #d5dce6;
+  --border: #b9c3d1;
   --accent: #0e1a45;
-  --accent-bg: rgba(14, 26, 69, 0.14);
-  --muted: #64748b;
-  --shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+  --accent-bg: rgba(14, 26, 69, 0.12);
+  --muted: #4b5870;
+  --shadow: 0 16px 36px rgba(15, 23, 42, 0.1);
 }
 
 :root[data-theme='dark'] {
@@ -494,4 +509,100 @@ html:hover::-webkit-scrollbar-thumb {
   --color-theme-border: var(--border);
   --color-theme-accent: var(--accent);
   --color-theme-accent-bg: var(--accent-bg);
+}
+
+/* ---- Pinboard ("Pano"): drawn with CSS only, no image files ---- */
+.board-cork {
+  background-color: #b4824f;
+  background-image:
+    radial-gradient(rgba(84, 49, 20, 0.42) 0.9px, transparent 1.4px),
+    radial-gradient(rgba(255, 228, 186, 0.28) 0.8px, transparent 1.3px),
+    radial-gradient(rgba(120, 72, 32, 0.35) 1.2px, transparent 1.8px),
+    linear-gradient(135deg, #c08d58 0%, #a87645 100%);
+  background-size: 7px 7px, 11px 11px, 17px 17px, 100% 100%;
+  background-position: 0 0, 3px 5px, 8px 2px, 0 0;
+  box-shadow:
+    inset 0 0 0 16px #6b4423,
+    inset 0 0 0 19px #4a2c14,
+    inset 0 0 26px 22px rgba(60, 33, 12, 0.45);
+}
+
+.board-whiteboard {
+  background-color: #f8fafc;
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.9) 0%, rgba(226, 232, 240, 0.55) 55%, rgba(255, 255, 255, 0.8) 100%);
+  box-shadow:
+    inset 0 0 0 14px #cbd5e1,
+    inset 0 0 0 16px #94a3b8,
+    inset 0 2px 24px 16px rgba(148, 163, 184, 0.25);
+}
+
+.board-text {
+  color: #1f2937;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.board-sticky {
+  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.28), inset 0 -18px 24px -18px rgba(0, 0, 0, 0.18);
+}
+
+.board-pin {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #fca5a5 0%, #dc2626 55%, #7f1d1d 100%);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.4);
+  transform: translateX(-50%);
+}
+
+/* Instant-photo frame for board images. */
+.board-polaroid {
+  background: #fbfaf6;
+  border-radius: 2px;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
+}
+
+.board-caption {
+  color: #1f2937;
+  font-family: "Segoe Print", "Comic Sans MS", system-ui, sans-serif;
+  font-size: 17px;
+}
+
+/* Red yarn between pins, with a soft shadow on the board. */
+.board-string {
+  filter: drop-shadow(0 2px 1.5px rgba(0, 0, 0, 0.35));
+}
+
+.board-pin-dot {
+  fill: #b91c1c;
+  stroke: #450a0a;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
+}
+
+/* Step number badge (1, 2, 3 …). */
+.board-badge {
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  display: grid;
+  min-width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  background: #b91c1c;
+  padding: 0 6px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+}
+
+/* "Any colour" button: a small rainbow disc. */
+.board-rainbow {
+  background: conic-gradient(from 90deg, #ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444);
 }

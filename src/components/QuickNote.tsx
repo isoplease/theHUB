@@ -26,7 +26,9 @@ import type { User } from 'firebase/auth';
 import { useLanguage } from '../i18n';
 import { VisibilityToggle } from './VisibilityToggle';
 import SharedLinksBoard from './SharedLinksBoard';
-import { maskEmail } from '../services/sharedLinks';
+import { PinBoard } from './PinBoard';
+import { RainbowColorButton } from './RainbowColorButton';
+import castleIcon from '../assets/board/castle.png';
 import { keysFromLineIndices, noteLineKeys, sanitizeConcealedKeys } from '../services/noteLineKeys';
 
 const RICH_NOTE_PREFIX = 'dashboard-rich-note-v1:';
@@ -586,10 +588,13 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   const [sharedSyncStatus, setSharedSyncStatus] = useState<'idle' | 'pending' | 'synced'>('idle');
   const [showSharedSyncNotice, setShowSharedSyncNotice] = useState(false);
   const [sharedLinksOpen, setSharedLinksOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const closeBoard = useCallback(() => setBoardOpen(false), []);
   const closeSharedLinks = useCallback(() => setSharedLinksOpen(false), []);
 
   useEffect(() => {
     if (workspaceId !== 5 || !sharedUser) setSharedLinksOpen(false);
+    if (workspaceId !== 5) setBoardOpen(false);
   }, [workspaceId, sharedUser]);
   const [sharedSyncError, setSharedSyncError] = useState('');
   const [sharedConflict, setSharedConflict] = useState<SharedNoteSnapshot | null>(null);
@@ -1576,8 +1581,8 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
 
   return (
     <section className="relative flex flex-col gap-3 self-start rounded-3xl border border-theme-border bg-card p-5 shadow-[var(--shadow)]">
-      <div className="mb-1 flex items-start justify-between">
-        <div className="flex flex-col items-start gap-1.5">
+      <div className="relative mb-1 flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
           <div className="flex items-center gap-2.5">
             <p className="hidden">Capture</p>
             <h2 className="text-[1.1rem] font-bold text-heading">{t('note.title')}</h2>
@@ -1588,7 +1593,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
               onToggle={toggleNoteVisibility}
             />
             <span
-              className={`text-sm font-semibold text-white transition-opacity duration-200 ${showSaved ? 'opacity-100' : 'opacity-0'}`}
+              className={`text-sm font-semibold text-heading transition-opacity duration-200 ${showSaved ? 'opacity-100' : 'opacity-0'}`}
               aria-live="polite"
             >
               {showSaved ? t('note.saved') : ''}
@@ -1619,7 +1624,28 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
             })}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        {workspaceId === 5 && (
+          // Shown at the right end of the tab line; positioned on its own so it never pushes
+          // the tabs, the clock or the settings icon.
+          <span
+            className="pointer-events-none absolute right-0 bottom-0 flex h-5 max-w-[calc(100%-8rem)] items-center truncate text-[0.7rem] whitespace-nowrap text-info"
+            role="status"
+            aria-live="polite"
+          >
+            {!firebaseSharedNotesConfigured
+              ? t('note.sharedNotConfigured')
+              : sharedAuthChecking
+                ? t('note.sharedChecking')
+                : sharedUser
+                  ? showSharedSyncNotice
+                    ? t('note.sharedSyncing')
+                    : sharedUser.email
+                      ? t('account.syncingWith', { email: sharedUser.email })
+                      : t('note.sharedConfigured')
+                  : <span className="text-amber-300">{t('shared.connectHint')}</span>}
+          </span>
+        )}
+        <div className="flex shrink-0 items-center gap-2">
           <details className="group relative">
             <summary
               className="grid size-7 cursor-pointer list-none place-items-center rounded-lg text-info transition-colors hover:bg-theme-accent-bg hover:text-heading focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-theme-accent [&::-webkit-details-marker]:hidden"
@@ -1667,7 +1693,10 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
             }`}
             aria-pressed={sharedLinksOpen}
             title={t('links.openTitle')}
-            onClick={() => setSharedLinksOpen((open) => !open)}
+            onClick={() => {
+              setBoardOpen(false);
+              setSharedLinksOpen((open) => !open);
+            }}
           >
             <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
@@ -1676,34 +1705,36 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
             {t('links.button')}
           </button>
         )}
-        <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-xl border border-theme-border bg-panel px-3 py-2">
-          {!firebaseSharedNotesConfigured ? (
-            <span className="text-xs text-info">{t('note.sharedNotConfigured')}</span>
-          ) : sharedAuthChecking ? (
-            <span className="text-xs text-info">{t('note.sharedChecking')}</span>
-          ) : sharedUser ? (
-            <>
-              <span className="group/email min-w-0 flex-1 truncate text-xs text-info" title={sharedUser.email ?? undefined}>
-                {sharedUser.email ? (
-                  <>
-                    <span className="group-hover/email:hidden">{t('account.syncingWith', { email: maskEmail(sharedUser.email) })}</span>
-                    <span className="hidden group-hover/email:inline">{t('account.syncingWith', { email: sharedUser.email })}</span>
-                  </>
-                ) : t('note.sharedConfigured')}
-              </span>
-              <span
-                className={`max-w-[60%] shrink-0 overflow-hidden text-ellipsis whitespace-nowrap text-right text-xs text-info transition-opacity duration-150 ${showSharedSyncNotice ? 'opacity-100' : 'opacity-0'}`}
-                role="status"
-                aria-live="polite"
-                title={showSharedSyncNotice ? t('note.sharedSyncing') : undefined}
-              >
-                {showSharedSyncNotice ? t('note.sharedSyncing') : ''}
-              </span>
-            </>
-          ) : (
-            <span className="text-xs text-amber-300">{t('shared.connectHint')}</span>
-          )}
-        </div>
+        <button
+          type="button"
+          className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+            boardOpen
+              ? 'border-theme-accent bg-theme-accent-bg text-heading'
+              : 'border-theme-border bg-panel text-info hover:border-theme-accent hover:text-heading'
+          }`}
+          aria-pressed={boardOpen}
+          title={t('board.openTitle')}
+          onClick={() => {
+            setSharedLinksOpen(false);
+            setBoardOpen((open) => !open);
+          }}
+        >
+          <span
+            className="size-4 shrink-0 bg-current"
+            style={{
+              maskImage: `url(${castleIcon})`,
+              WebkitMaskImage: `url(${castleIcon})`,
+              maskSize: 'contain',
+              WebkitMaskSize: 'contain',
+              maskRepeat: 'no-repeat',
+              WebkitMaskRepeat: 'no-repeat',
+              maskPosition: 'center',
+              WebkitMaskPosition: 'center',
+            }}
+            aria-hidden="true"
+          />
+          {t('board.button')}
+        </button>
         </div>
       )}
       {workspaceId === 5 && sharedConflict && (
@@ -1726,6 +1757,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         {workspaceId === 5 && sharedLinksOpen && sharedUser && (
           <SharedLinksBoard user={sharedUser} onClose={closeSharedLinks} />
         )}
+        {workspaceId === 5 && boardOpen && <PinBoard variant="card" onClose={closeBoard} />}
         <div
           ref={editorRef}
           role="textbox"
@@ -1737,7 +1769,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
           suppressContentEditableWarning
           spellCheck={false}
           data-placeholder={t('note.placeholder')}
-          className={`quick-note-editor h-[230px] min-h-[160px] max-h-[720px] w-full overflow-y-auto whitespace-pre-wrap rounded-xl border border-theme-border bg-transparent py-2.5 pr-9 pl-3 text-white [tab-size:4] outline-none empty:before:pointer-events-none empty:before:text-info empty:before:content-[attr(data-placeholder)] focus:ring-2 focus:ring-theme-accent/30 [&_li]:my-0.5 [&_mark]:rounded-none [&_mark]:p-0 [&_mark]:text-[#111827] [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-none [&_ul]:pl-6 [&_ul_li]:relative [&_ul_li]:before:absolute [&_ul_li]:before:-left-5 [&_ul_li]:before:w-4 [&_ul_li]:before:text-center [&_ul_li]:before:content-['•'] [&_ul_li[data-marker=hyphen]]:before:content-['-'] ${noteConcealed ? 'pointer-events-none select-none !text-transparent caret-transparent before:!text-transparent [&_*]:!text-transparent [&_mark]:!bg-transparent [&_ul_li]:before:!text-transparent' : ''}`}
+          className={`quick-note-editor h-[230px] min-h-[160px] max-h-[720px] w-full overflow-y-auto whitespace-pre-wrap rounded-xl border border-theme-border bg-transparent py-2.5 pr-9 pl-3 text-heading [tab-size:4] outline-none empty:before:pointer-events-none empty:before:text-info empty:before:content-[attr(data-placeholder)] focus:ring-2 focus:ring-theme-accent/30 [&_li]:my-0.5 [&_mark]:rounded-none [&_mark]:p-0 [&_mark]:text-[#111827] [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-none [&_ul]:pl-6 [&_ul_li]:relative [&_ul_li]:before:absolute [&_ul_li]:before:-left-5 [&_ul_li]:before:w-4 [&_ul_li]:before:text-center [&_ul_li]:before:content-['•'] [&_ul_li[data-marker=hyphen]]:before:content-['-'] ${noteConcealed ? 'pointer-events-none select-none !text-transparent caret-transparent before:!text-transparent [&_*]:!text-transparent [&_mark]:!bg-transparent [&_ul_li]:before:!text-transparent' : ''}`}
           onInput={syncEditorContent}
           onKeyDown={handleEditorKeyDown}
           onMouseUp={rememberSelection}
@@ -1900,19 +1932,15 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         >
           I
         </button>
-        <label
-          className="grid size-7 cursor-pointer place-items-center rounded-lg border border-theme-border bg-panel transition-colors hover:bg-theme-accent-bg"
-          title={t('note.textColorTitle')}
-          onMouseDown={rememberSelection}
-        >
-          <input
-            type="color"
+        <span className="grid size-7 place-items-center rounded-lg border border-theme-border bg-panel transition-colors hover:bg-theme-accent-bg">
+          <RainbowColorButton
             value={noteColorPickerValue}
-            aria-label={t('note.textColor')}
-            className="size-[18px] cursor-pointer rounded-[3px] border-0 bg-transparent p-0"
-            onInput={(event) => applyNoteTextColor(event.currentTarget.value)}
+            label={t('note.textColorTitle')}
+            size={18}
+            onMouseDown={rememberSelection}
+            onPick={applyNoteTextColor}
           />
-        </label>
+        </span>
       </div>
       <button
         ref={saveButtonRef}
