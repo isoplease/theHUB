@@ -28,7 +28,7 @@ import { VisibilityToggle } from './VisibilityToggle';
 import SharedLinksBoard from './SharedLinksBoard';
 import { PinBoard } from './PinBoard';
 import { RainbowColorButton } from './RainbowColorButton';
-import { maskEmail } from '../services/sharedLinks';
+import castleIcon from '../assets/board/castle.png';
 import { keysFromLineIndices, noteLineKeys, sanitizeConcealedKeys } from '../services/noteLineKeys';
 
 const RICH_NOTE_PREFIX = 'dashboard-rich-note-v1:';
@@ -1581,7 +1581,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
 
   return (
     <section className="relative flex flex-col gap-3 self-start rounded-3xl border border-theme-border bg-card p-5 shadow-[var(--shadow)]">
-      <div className="mb-1 flex items-start justify-between gap-2">
+      <div className="relative mb-1 flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
           <div className="flex items-center gap-2.5">
             <p className="hidden">Capture</p>
@@ -1599,7 +1599,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
               {showSaved ? t('note.saved') : ''}
             </span>
           </div>
-          <div className="flex w-full min-w-0 items-center gap-1" role="group" aria-label={t('note.workspaces')}>
+          <div className="flex items-center gap-1" role="group" aria-label={t('note.workspaces')}>
             {NOTE_WORKSPACES.map((candidateWorkspaceId) => {
               const active = candidateWorkspaceId === workspaceId;
               return (
@@ -1622,28 +1622,29 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
                 </button>
               );
             })}
-            {workspaceId === 5 && (
-              <span className="ml-1.5 flex min-w-0 items-center gap-2 text-[0.7rem] text-info" role="status" aria-live="polite">
-                {!firebaseSharedNotesConfigured ? (
-                  <span className="truncate">{t('note.sharedNotConfigured')}</span>
-                ) : sharedAuthChecking ? (
-                  <span className="truncate">{t('note.sharedChecking')}</span>
-                ) : sharedUser ? (
-                  <span className="group/email min-w-0 truncate" title={sharedUser.email ?? undefined}>
-                    {showSharedSyncNotice ? t('note.sharedSyncing') : sharedUser.email ? (
-                      <>
-                        <span className="group-hover/email:hidden">{t('account.syncingWith', { email: maskEmail(sharedUser.email) })}</span>
-                        <span className="hidden group-hover/email:inline">{t('account.syncingWith', { email: sharedUser.email })}</span>
-                      </>
-                    ) : t('note.sharedConfigured')}
-                  </span>
-                ) : (
-                  <span className="truncate text-amber-300">{t('shared.connectHint')}</span>
-                )}
-              </span>
-            )}
           </div>
         </div>
+        {workspaceId === 5 && (
+          // Shown at the right end of the tab line; positioned on its own so it never pushes
+          // the tabs, the clock or the settings icon.
+          <span
+            className="pointer-events-none absolute right-0 bottom-0 flex h-5 max-w-[calc(100%-8rem)] items-center truncate text-[0.7rem] whitespace-nowrap text-info"
+            role="status"
+            aria-live="polite"
+          >
+            {!firebaseSharedNotesConfigured
+              ? t('note.sharedNotConfigured')
+              : sharedAuthChecking
+                ? t('note.sharedChecking')
+                : sharedUser
+                  ? showSharedSyncNotice
+                    ? t('note.sharedSyncing')
+                    : sharedUser.email
+                      ? t('account.syncingWith', { email: sharedUser.email })
+                      : t('note.sharedConfigured')
+                  : <span className="text-amber-300">{t('shared.connectHint')}</span>}
+          </span>
+        )}
         <div className="flex shrink-0 items-center gap-2">
           <details className="group relative">
             <summary
@@ -1718,19 +1719,20 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
             setBoardOpen((open) => !open);
           }}
         >
-          <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
-            {/* Small fairy-tale castle silhouette; the gate and window are cut out with a mask. */}
-            <mask id="mind-palace-castle-mask">
-              <rect width="24" height="24" fill="#fff" />
-              <path d="M10.4 22v-3.2a1.6 1.6 0 0 1 3.2 0V22z" fill="#000" />
-              <rect x="11.4" y="9.5" width="1.2" height="2" rx=".6" fill="#000" />
-            </mask>
-            <path
-              fill="currentColor"
-              mask="url(#mind-palace-castle-mask)"
-              d="M12 .8 14.6 7.5H9.4z M9.9 7.3h4.2V22H9.9z M5 3.5 7.2 9.5H2.8z M3.3 9.3h3.4V22H3.3z M19 3.5 21.2 9.5H16.8z M17.3 9.3h3.4V22h-3.4z M6.5 13.5h11V22h-11z M6.5 12.3h1.4v1.4H6.5z M9 12.3h.9v1.4H9z M14.1 12.3h.9v1.4h-.9z M16.1 12.3h1.4v1.4h-1.4z"
-            />
-          </svg>
+          <span
+            className="size-4 shrink-0 bg-current"
+            style={{
+              maskImage: `url(${castleIcon})`,
+              WebkitMaskImage: `url(${castleIcon})`,
+              maskSize: 'contain',
+              WebkitMaskSize: 'contain',
+              maskRepeat: 'no-repeat',
+              WebkitMaskRepeat: 'no-repeat',
+              maskPosition: 'center',
+              WebkitMaskPosition: 'center',
+            }}
+            aria-hidden="true"
+          />
           {t('board.button')}
         </button>
         </div>
