@@ -2277,8 +2277,10 @@ fn save_screenshot(app: tauri::AppHandle, filename: String, data: String) -> Res
 }
 
 /// Opens (or brings back) the large pinboard window: 1300x650, smaller if the screen is.
+/// Must be async: building a window inside a synchronous command deadlocks on Windows
+/// (the new window stays blank and cannot be closed).
 #[tauri::command]
-fn open_board_window(app: tauri::AppHandle) -> Result<(), String> {
+async fn open_board_window(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("board") {
         let _ = window.unminimize();
         window.show().map_err(|e| e.to_string())?;
