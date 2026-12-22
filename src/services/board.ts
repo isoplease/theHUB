@@ -13,6 +13,10 @@ export const BOARD_DIMENSIONS: Readonly<Record<BoardSize, { width: number; heigh
 
 export const STICKY_COLORS = ['#fde68a', '#fbcfe8', '#bbf7d0', '#bfdbfe', '#fed7aa'] as const;
 export const MAX_BOARD_ITEMS = 400;
+export const MAX_BOARD_LINKS = 600;
+export const MAX_CAPTION_LENGTH = 120;
+export const LINK_COLORS = ['#dc2626', '#2563eb', '#16a34a', '#111827'] as const;
+export type BoardLinkStyle = 'string' | 'arrow';
 export const MAX_BOARD_TEXT_LENGTH = 10_000;
 export const MIN_ITEM_SIZE = 24;
 
@@ -30,6 +34,20 @@ export interface BoardItem {
   readonly imageId?: string;
   readonly naturalWidth?: number;
   readonly naturalHeight?: number;
+  /** Images: shown in a white instant-photo frame with a caption under it. */
+  readonly framed?: boolean;
+  readonly caption?: string;
+  /** Step number shown as a round badge (for ordered work). */
+  readonly badge?: number;
+}
+
+/** A connection between two items: a pinned string, or an arrow for "this comes next". */
+export interface BoardLink {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  readonly style: BoardLinkStyle;
+  readonly color: string;
 }
 
 export interface BoardState {
@@ -37,9 +55,10 @@ export interface BoardState {
   readonly size: BoardSize;
   readonly surface: BoardSurface;
   readonly items: readonly BoardItem[];
+  readonly links: readonly BoardLink[];
 }
 
-export const EMPTY_BOARD: BoardState = { version: 1, size: 'L', surface: 'cork', items: [] };
+export const EMPTY_BOARD: BoardState = { version: 1, size: 'L', surface: 'cork', items: [], links: [] };
 
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
@@ -96,14 +115,38 @@ export function sanitizeBoardState(value: unknown): BoardState {
             imageId: item.imageId as string,
             naturalWidth: Math.max(1, finite(item.naturalWidth, 1)),
             naturalHeight: Math.max(1, finite(item.naturalHeight, 1)),
+            framed: item.framed === true,
+            caption: typeof item.caption === 'string' ? item.caption.slice(0, MAX_CAPTION_LENGTH) : '',
           }
           : {}),
+        ...(Number.isInteger(item.badge) && (item.badge as number) >= 1 && (item.badge as number) <= 999 ? { badge: item.badge as number } : {}),
       };
       seen.add(item.id);
       items.push(fitItemToBoard(base, size));
     }
   }
-  return { version: 1, size, surface, items };
+  const itemIds = new Set(items.map((item) => item.id));
+  const links: BoardLink[] = [];
+  const seenLinks = new Set<string>();
+  if (Array.isArray(raw.links)) {
+    for (const entry of raw.links) {
+      if (links.length >= MAX_BOARD_LINKS) break;
+      if (!entry || typeof entry !== 'object') continue;
+      const link = entry as Record<string, unknown>;
+      if (typeof link.id !== 'string' || !ID_PATTERN.test(link.id) || seenLinks.has(link.id)) continue;
+      if (typeof link.from !== 'string' || typeof link.to !== 'string' || link.from === link.to) continue;
+      if (!itemIds.has(link.from) || !itemIds.has(link.to)) continue;
+      seenLinks.add(link.id);
+      links.push({
+        id: link.id,
+        from: link.from,
+        to: link.to,
+        style: link.style === 'arrow' ? 'arrow' : 'string',
+        color: typeof link.color === 'string' && COLOR_PATTERN.test(link.color) ? link.color : LINK_COLORS[0],
+      });
+    }
+  }
+  return { version: 1, size, surface, items, links };
 }
 
 export function topZ(items: readonly BoardItem[]): number {
@@ -134,7 +177,65 @@ export function updateItem(state: BoardState, id: string, change: Partial<BoardI
 }
 
 export function removeItem(state: BoardState, id: string): BoardState {
-  return { ...state, items: state.items.filter((item) => item.id !== id) };
+  return {
+    ...state,
+    items: state.items.filter((item) => item.id !== id),
+    links: state.links.filter((link) => link.from !== id && link.to !== id),
+  };
+}
+
+/** Connects two items; an existing link between the same pair is replaced, not doubled. */
+export function addLink(state: BoardState, link: BoardLink): BoardState {
+  if (link.from === link.to) return state;
+  const ids = new Set(state.items.map((item) => item.id));
+  if (!ids.has(link.from) || !ids.has(link.to)) return state;
+  const others = state.links.filter((existing) => !(
+    (existing.from === link.from && existing.to === link.to) || (existing.from === link.to && existing.to === link.from)
+  ));
+  if (others.length >= MAX_BOARD_LINKS) throw new Error('Too many links');
+  return { ...state, links: [...others, link] };
+}
+
+export function updateLink(state: BoardState, id: string, change: Partial<Pick<BoardLink, 'style' | 'color'>>): BoardState {
+  return { ...state, links: state.links.map((link) => (link.id === id ? { ...link, ...change } : link)) };
+}
+
+export function reverseLink(state: BoardState, id: string): BoardState {
+  return { ...state, links: state.links.map((link) => (link.id === id ? { ...link, from: link.to, to: link.from } : link)) };
+}
+
+export function removeLink(state: BoardState, id: string): BoardState {
+  return { ...state, links: state.links.filter((link) => link.id !== id) };
+}
+
+/** Next free step number (1, 2, 3 …) for the badge of an item. */
+export function nextBadge(state: BoardState): number {
+  return state.items.reduce((max, item) => Math.max(max, item.badge ?? 0), 0) + 1;
+}
+
+/** Where a straight line from the centre of a box towards (tx, ty) leaves the box. */
+export function edgePoint(box: { x: number; y: number; w: number; h: number }, tx: number, ty: number): { x: number; y: number } {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = tx - cx;
+  const dy = ty - cy;
+  if (dx === 0 && dy === 0) return { x: cx, y: cy };
+  const scale = 1 / Math.max(Math.abs(dx) / (box.w / 2), Math.abs(dy) / (box.h / 2));
+  return { x: cx + dx * scale, y: cy + dy * scale };
+}
+
+/** The pin point of an item (top middle), where strings are tied. */
+export function pinPoint(box: { x: number; y: number; w: number }): { x: number; y: number } {
+  return { x: box.x + box.w / 2, y: box.y + 10 };
+}
+
+/** A string hanging between two pins: a curve that sags a little with its length. */
+export function stringPath(a: { x: number; y: number }, b: { x: number; y: number }): string {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const sag = Math.min(80, 12 + length * 0.08);
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2 + sag;
+  return `M ${a.x} ${a.y} Q ${mx} ${my} ${b.x} ${b.y}`;
 }
 
 export function addItem(state: BoardState, item: BoardItem): BoardState {

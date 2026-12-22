@@ -66,3 +66,30 @@ test('zoom keeps the point under the cursor', () => {
   const fitted = fitView('S', 832, 532);
   assert.equal(fitted.zoom, 0.5);
 });
+
+test('links connect items, never duplicate and go away with their items', async () => {
+  const { addLink, removeItem, reverseLink, nextBadge, edgePoint } = await import('../src/services/board.ts');
+  let state = addItem(addItem(EMPTY_BOARD, text('a', 0, 0)), text('b', 400, 0));
+  state = addLink(state, { id: 'l1', from: 'a', to: 'b', style: 'string', color: '#dc2626' });
+  state = addLink(state, { id: 'l2', from: 'b', to: 'a', style: 'arrow', color: '#2563eb' });
+  assert.deepEqual(state.links.map((link) => link.id), ['l2']);
+  assert.equal(addLink(state, { id: 'l3', from: 'a', to: 'a', style: 'string', color: '#dc2626' }).links.length, 1);
+  state = reverseLink(state, 'l2');
+  assert.equal(state.links[0].from, 'a');
+  assert.equal(removeItem(state, 'b').links.length, 0);
+  assert.equal(nextBadge(updateItem(state, 'a', { badge: 4 })), 5);
+  assert.deepEqual(edgePoint({ x: 0, y: 0, w: 100, h: 50 }, 300, 25), { x: 100, y: 25 });
+});
+
+test('sanitize keeps only links between existing items', () => {
+  const state = sanitizeBoardState({
+    items: [text('a', 0, 0), text('b', 300, 0)],
+    links: [
+      { id: 'ok', from: 'a', to: 'b', style: 'arrow', color: '#16a34a' },
+      { id: 'dangling', from: 'a', to: 'zzz' },
+      { id: 'self', from: 'a', to: 'a' },
+    ],
+  });
+  assert.deepEqual(state.links.map((link) => link.id), ['ok']);
+  assert.equal(state.links[0].style, 'arrow');
+});

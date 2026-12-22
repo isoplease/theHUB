@@ -557,3 +557,47 @@ html:hover::-webkit-scrollbar-thumb {
   box-shadow: 0 2px 3px rgba(0, 0, 0, 0.4);
   transform: translateX(-50%);
 }
+
+/* Instant-photo frame for board images. */
+.board-polaroid {
+  background: #fbfaf6;
+  border-radius: 2px;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
+}
+
+.board-caption {
+  color: #1f2937;
+  font-family: "Segoe Print", "Comic Sans MS", system-ui, sans-serif;
+  font-size: 17px;
+}
+
+/* Red yarn between pins, with a soft shadow on the board. */
+.board-string {
+  filter: drop-shadow(0 2px 1.5px rgba(0, 0, 0, 0.35));
+}
+
+.board-pin-dot {
+  fill: #b91c1c;
+  stroke: #450a0a;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
+}
+
+/* Step number badge (1, 2, 3 …). */
+.board-badge {
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  display: grid;
+  min-width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  background: #b91c1c;
+  padding: 0 6px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+}

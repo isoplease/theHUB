@@ -3,7 +3,18 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { useLanguage } from '../i18n';
 import {
   addItem,
+  addLink,
   BOARD_DIMENSIONS,
+  edgePoint,
+  LINK_COLORS,
+  MAX_CAPTION_LENGTH,
+  nextBadge,
+  pinPoint,
+  removeLink,
+  reverseLink,
+  stringPath,
+  updateLink,
+  type BoardLinkStyle,
   bringToFront,
   clamp,
   fitView,
@@ -78,7 +89,20 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   const [preview, setPreview] = useState<{ id: string; x: number; y: number; w: number; h: number } | null>(null);
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
-  const [menu, setMenu] = useState<{ x: number; y: number; point: { x: number; y: number }; itemId: string | null } | null>(null);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    point: { x: number; y: number };
+    itemId: string | null;
+    linkId: string | null;
+  } | null>(null);
+  // Link mode: after "connect" the next clicked item becomes the other end.
+  const [linkFrom, setLinkFrom] = useState<{ id: string; style: BoardLinkStyle } | null>(null);
+  const [linkCursor, setLinkCursor] = useState<{ x: number; y: number } | null>(null);
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
+  const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const imagePointRef = useRef<{ x: number; y: number } | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<BoardState | null>(null);
@@ -306,6 +330,11 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
         setMenu(null);
         return;
       }
+      if (event.key === 'Escape' && linkFrom) {
+        setLinkFrom(null);
+        setLinkCursor(null);
+        return;
+      }
       if (editingId) {
         if (event.key === 'Escape') setEditingId(null);
         return;
@@ -313,7 +342,11 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
       if (!hoverRef.current && variant === 'card') return;
       const state = boardRef.current;
       const selected = state?.items.find((item) => item.id === selectedId);
-      if ((event.key === 'Delete' || event.key === 'Backspace') && state && selected && !selected.locked) {
+      if ((event.key === 'Delete' || event.key === 'Backspace') && state && selectedLinkId) {
+        event.preventDefault();
+        commit(removeLink(state, selectedLinkId));
+        setSelectedLinkId(null);
+      } else if ((event.key === 'Delete' || event.key === 'Backspace') && state && selected && !selected.locked) {
         event.preventDefault();
         commit(removeItem(state, selected.id));
         setSelectedId(null);
@@ -347,6 +380,12 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
       setMenu(null);
       return;
     }
+    if (linkFrom) {
+      setLinkFrom(null);
+      setLinkCursor(null);
+      return;
+    }
+    setSelectedLinkId(null);
     startPan(event, false);
   };
 
@@ -357,6 +396,26 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
       setMenu(null);
       return;
     }
+    if (linkFrom) {
+      const state = boardRef.current;
+      if (state && linkFrom.id !== item.id) {
+        try {
+          commit(addLink(state, {
+            id: newId(),
+            from: linkFrom.id,
+            to: item.id,
+            style: linkFrom.style,
+            color: linkFrom.style === 'arrow' ? LINK_COLORS[1] : LINK_COLORS[0],
+          }));
+        } catch {
+          showError(t('board.full'));
+        }
+      }
+      setLinkFrom(null);
+      setLinkCursor(null);
+      return;
+    }
+    setSelectedLinkId(null);
     if (editingId === item.id) return;
     if (editingId) setEditingId(null);
     setSelectedId(item.id);
@@ -390,6 +449,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     pointerBoardRef.current = toBoardPoint(event.clientX, event.clientY);
+    if (linkFrom) setLinkCursor(pointerBoardRef.current);
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     const dx = event.clientX - gesture.startX;
@@ -496,7 +556,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
 
       <div
         ref={viewportRef}
-        className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden bg-app-bg select-none active:cursor-grabbing"
+        className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-app-bg select-none ${linkFrom ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
         onPointerDown={handleViewportPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -508,11 +568,15 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
           event.preventDefault();
           const rect = viewportRef.current?.getBoundingClientRect();
           if (!rect) return;
-          const itemElement = (event.target as HTMLElement).closest<HTMLElement>('[data-board-item]');
-          const itemId = itemElement?.dataset.boardItem ?? null;
+          const target = event.target as Element;
+          const linkId = target.closest<SVGElement>('[data-board-link]')?.dataset.boardLink ?? null;
+          const itemId = linkId ? null : target.closest<HTMLElement>('[data-board-item]')?.dataset.boardItem ?? null;
           if (itemId) setSelectedId(itemId);
+          if (linkId) setSelectedLinkId(linkId);
+          setLinkFrom(null);
+          setLinkCursor(null);
           setEditingId(null);
-          setMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, point: toBoardPoint(event.clientX, event.clientY), itemId });
+          setMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, point: toBoardPoint(event.clientX, event.clientY), itemId, linkId });
         }}
         onPointerEnter={() => {
           hoverRef.current = true;
@@ -534,7 +598,9 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
               <div
                 key={item.id}
                 data-board-item={item.id}
-                className={`absolute ${item.locked ? 'cursor-grab' : 'cursor-move'} ${isSelected ? 'outline-2 outline-offset-2 outline-sky-500' : ''} ${
+                className={`absolute ${linkFrom ? 'cursor-crosshair' : item.locked ? 'cursor-grab' : 'cursor-move'} ${isSelected ? 'outline-2 outline-offset-2 outline-sky-500' : ''} ${
+                  linkFrom && linkFrom.id !== item.id && hoveredItemId === item.id ? 'outline-2 outline-offset-4 outline-dashed outline-red-500' : ''
+                } ${
                   item.kind === 'sticky' ? 'board-sticky rounded-sm p-3 pt-5' : ''
                 } ${item.kind === 'text' ? 'rounded-md p-1.5' : ''}`}
                 style={{
@@ -546,20 +612,54 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                   backgroundColor: item.kind === 'sticky' ? item.color : undefined,
                 }}
                 onPointerDown={(event) => handleItemPointerDown(event, item)}
+                onPointerEnter={() => setHoveredItemId(item.id)}
+                onPointerLeave={() => setHoveredItemId((current) => (current === item.id ? null : current))}
                 onDoubleClick={(event) => {
                   event.stopPropagation();
-                  if (item.kind !== 'image') {
+                  if (item.locked) return;
+                  if (item.kind !== 'image' || item.framed) {
                     setSelectedId(item.id);
                     setEditingId(item.id);
                   }
                 }}
               >
                 {item.kind === 'image' ? (
-                  imageUrls[item.imageId ?? ''] ? (
-                    <img src={imageUrls[item.imageId ?? '']} alt="" draggable={false} className="pointer-events-none size-full rounded-sm shadow-[0_6px_18px_rgba(0,0,0,0.35)]" />
-                  ) : (
-                    <div className="size-full rounded-sm bg-black/10" />
-                  )
+                  <>
+                    {item.framed && (
+                      // Instant-photo frame drawn around the picture, with the caption below it.
+                      <div className="board-polaroid pointer-events-none absolute -inset-x-3 -top-3 -bottom-14" aria-hidden={!item.caption}>
+                        <div className="absolute inset-x-3 bottom-2 flex h-10 items-center justify-center">
+                          {isEditing ? null : <span className="board-caption truncate">{item.caption}</span>}
+                        </div>
+                      </div>
+                    )}
+                    {imageUrls[item.imageId ?? ''] ? (
+                      <img
+                        src={imageUrls[item.imageId ?? '']}
+                        alt={item.caption ?? ''}
+                        draggable={false}
+                        className={`pointer-events-none relative size-full ${item.framed ? '' : 'rounded-sm shadow-[0_6px_18px_rgba(0,0,0,0.35)]'}`}
+                      />
+                    ) : (
+                      <div className="relative size-full rounded-sm bg-black/10" />
+                    )}
+                    {item.framed && isEditing && (
+                      <input
+                        autoFocus
+                        value={item.caption ?? ''}
+                        maxLength={MAX_CAPTION_LENGTH}
+                        placeholder={t('board.captionPlaceholder')}
+                        className="board-caption absolute inset-x-0 -bottom-12 h-9 bg-transparent text-center outline-none"
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onChange={(event) => change(item.id, { caption: event.target.value })}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') setEditingId(null);
+                        }}
+                        onBlur={() => setEditingId(null)}
+                      />
+                    )}
+                    {item.framed && <span className="board-pin" aria-hidden="true" />}
+                  </>
                 ) : isEditing ? (
                   <textarea
                     autoFocus
@@ -576,6 +676,9 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                 )}
                 {item.kind === 'sticky' && <span className="board-pin" aria-hidden="true" />}
                 {item.locked && <span className="absolute -top-2 -right-2 text-sm" aria-label={t('board.locked')}>🔒</span>}
+                {item.badge !== undefined && (
+                  <span className="board-badge" aria-label={t('board.stepNamed', { count: item.badge })}>{item.badge}</span>
+                )}
                 {isSelected && !item.locked && !isEditing && (
                   <span
                     className="absolute -right-2 -bottom-2 size-4 cursor-nwse-resize rounded-sm border-2 border-sky-500 bg-white"
@@ -587,17 +690,122 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
               </div>
             );
           })}
+          <svg
+            className="pointer-events-none absolute inset-0 overflow-visible"
+            width={dimensions.width}
+            height={dimensions.height}
+            style={{ zIndex: 99999 }}
+            aria-hidden="true"
+          >
+            <defs>
+              {LINK_COLORS.map((color) => (
+                <marker key={color} id={`board-arrow-${color.slice(1)}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                  <path d="M0 0 L10 5 L0 10 z" fill={color} />
+                </marker>
+              ))}
+            </defs>
+            {board.links.map((link) => {
+              const fromItem = board.items.find((item) => item.id === link.from);
+              const toItem = board.items.find((item) => item.id === link.to);
+              if (!fromItem || !toItem) return null;
+              const a = preview?.id === fromItem.id ? preview : fromItem;
+              const b = preview?.id === toItem.id ? preview : toItem;
+              let d: string;
+              let ends: Array<{ x: number; y: number }> = [];
+              if (link.style === 'string') {
+                const pa = pinPoint(a);
+                const pb = pinPoint(b);
+                d = stringPath(pa, pb);
+                ends = [pa, pb];
+              } else {
+                const start = edgePoint(a, b.x + b.w / 2, b.y + b.h / 2);
+                const end = edgePoint(b, a.x + a.w / 2, a.y + a.h / 2);
+                d = `M ${start.x} ${start.y} L ${end.x} ${end.y}`;
+              }
+              const active = link.id === selectedLinkId || hoveredItemId === link.from || hoveredItemId === link.to;
+              return (
+                <g key={link.id} data-board-link={link.id}>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={link.color}
+                    strokeWidth={active ? 5 : 3.5}
+                    strokeLinecap="round"
+                    markerEnd={link.style === 'arrow' ? `url(#board-arrow-${link.color.slice(1)})` : undefined}
+                    opacity={active ? 1 : 0.88}
+                    className={link.style === 'string' ? 'board-string' : ''}
+                  />
+                  {/* Wide invisible stroke so the link is easy to click or right-click. */}
+                  <path
+                    d={d}
+                    data-board-link={link.id}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={16}
+                    className="pointer-events-auto cursor-pointer"
+                    onPointerDown={(event) => {
+                      if (event.button !== 0) return;
+                      event.stopPropagation();
+                      setMenu(null);
+                      setSelectedId(null);
+                      setSelectedLinkId(link.id);
+                    }}
+                  />
+                  {ends.map((point, index) => (
+                    <circle key={index} cx={point.x} cy={point.y} r={6} className="board-pin-dot" />
+                  ))}
+                </g>
+              );
+            })}
+            {linkFrom && linkCursor && (() => {
+              const source = board.items.find((item) => item.id === linkFrom.id);
+              if (!source) return null;
+              const start = linkFrom.style === 'string' ? pinPoint(source) : { x: source.x + source.w / 2, y: source.y + source.h / 2 };
+              return (
+                <path
+                  d={linkFrom.style === 'string' ? stringPath(start, linkCursor) : `M ${start.x} ${start.y} L ${linkCursor.x} ${linkCursor.y}`}
+                  fill="none"
+                  stroke={linkFrom.style === 'arrow' ? LINK_COLORS[1] : LINK_COLORS[0]}
+                  strokeWidth={3}
+                  strokeDasharray="10 8"
+                  opacity={0.8}
+                />
+              );
+            })()}
+          </svg>
         </div>
+        {linkFrom && (
+          <p className="pointer-events-none absolute inset-x-0 top-2 text-center">
+            <span className="rounded-full bg-card/90 px-3 py-1 text-xs text-heading shadow">{t('board.linkHint')}</span>
+          </p>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = '';
+            const start = imagePointRef.current;
+            files.forEach((file, index) => {
+              const point = start ? { x: start.x + index * 40, y: start.y + index * 40 } : null;
+              void addImage(file, point);
+            });
+          }}
+        />
         {board.items.length === 0 && (
           <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-xs text-info">{t('board.emptyHint')}</p>
         )}
         <span className="pointer-events-none absolute right-2 bottom-1.5 text-[10px] text-info">{Math.round(view.zoom * 100)}%</span>
         {menu && (() => {
           const item = menu.itemId ? board.items.find((entry) => entry.id === menu.itemId) ?? null : null;
+          const link = menu.linkId ? board.links.find((entry) => entry.id === menu.linkId) ?? null : null;
           const viewport = viewportRef.current;
           const menuWidth = 196;
           const left = Math.max(4, Math.min(menu.x, (viewport?.clientWidth ?? menuWidth) - menuWidth - 4));
-          const top = Math.max(4, Math.min(menu.y, (viewport?.clientHeight ?? 300) - (item ? 190 : 250)));
+          const top = Math.max(4, Math.min(menu.y, (viewport?.clientHeight ?? 300) - (link ? 170 : item ? 300 : 290)));
           const row = 'flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-heading hover:bg-theme-accent-bg disabled:cursor-not-allowed disabled:opacity-50';
           const run = (action: () => void) => () => {
             setMenu(null);
@@ -614,8 +822,62 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                 event.stopPropagation();
               }}
             >
-              {item ? (
+              {link ? (
                 <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={row}
+                    onClick={run(() => commit(updateLink(board, link.id, { style: link.style === 'arrow' ? 'string' : 'arrow' })))}
+                  >
+                    {link.style === 'arrow' ? `〰 ${t('board.makeString')}` : `➜ ${t('board.makeArrow')}`}
+                  </button>
+                  {link.style === 'arrow' && (
+                    <button type="button" role="menuitem" className={row} onClick={run(() => commit(reverseLink(board, link.id)))}>
+                      ⇄ {t('board.reverseArrow')}
+                    </button>
+                  )}
+                  <div className="flex gap-1.5 px-2 py-1" role="group" aria-label={t('board.color')}>
+                    {LINK_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        className={`size-5 cursor-pointer rounded-full border ${link.color === color ? 'border-heading' : 'border-black/20'}`}
+                        style={{ backgroundColor: color }}
+                        aria-label={t('board.color')}
+                        onClick={run(() => commit(updateLink(board, link.id, { color })))}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`${row} text-red-300`}
+                    onClick={run(() => {
+                      commit(removeLink(board, link.id));
+                      setSelectedLinkId(null);
+                    })}
+                  >
+                    🗑 {t('board.deleteLink')}
+                  </button>
+                </>
+              ) : item ? (
+                <>
+                  <button type="button" role="menuitem" className={row} onClick={run(() => setLinkFrom({ id: item.id, style: 'string' }))}>
+                    〰 {t('board.connectString')}
+                  </button>
+                  <button type="button" role="menuitem" className={row} onClick={run(() => setLinkFrom({ id: item.id, style: 'arrow' }))}>
+                    ➜ {t('board.connectArrow')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={row}
+                    onClick={run(() => change(item.id, { badge: item.badge === undefined ? nextBadge(board) : undefined }))}
+                  >
+                    {item.badge === undefined ? `① ${t('board.addStep')}` : `⊘ ${t('board.removeStep')}`}
+                  </button>
+                  <div className="my-0.5 h-px bg-theme-border" />
                   <button type="button" role="menuitem" className={row} onClick={run(() => change(item.id, { locked: !item.locked }))}>
                     {item.locked ? `🔓 ${t('board.unlock')}` : `🔒 ${t('board.lock')}`}
                   </button>
@@ -637,6 +899,16 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                         />
                       ))}
                     </div>
+                  )}
+                  {item.kind === 'image' && (
+                    <button type="button" role="menuitem" className={row} onClick={run(() => change(item.id, { framed: !item.framed }))}>
+                      ▣ {item.framed ? t('board.removeFrame') : t('board.addFrame')}
+                    </button>
+                  )}
+                  {item.kind === 'image' && item.framed && (
+                    <button type="button" role="menuitem" className={row} disabled={item.locked} onClick={run(() => setEditingId(item.id))}>
+                      ✎ {t('board.editCaption')}
+                    </button>
                   )}
                   {item.kind === 'image' && item.naturalWidth && item.naturalHeight && (
                     <button
@@ -674,6 +946,17 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                   </button>
                   <button type="button" role="menuitem" className={row} onClick={run(() => addSticky(menu.point))}>
                     ▢ {t('board.addSticky')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={row}
+                    onClick={run(() => {
+                      imagePointRef.current = menu.point;
+                      fileInputRef.current?.click();
+                    })}
+                  >
+                    🖼 {t('board.addImage')}
                   </button>
                   <div className="my-0.5 h-px bg-theme-border" />
                   <div className="flex items-center gap-1 px-2 py-1" role="group" aria-label={t('board.size')}>
