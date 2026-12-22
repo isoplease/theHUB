@@ -1581,7 +1581,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
   return (
     <section className="relative flex flex-col gap-3 self-start rounded-3xl border border-theme-border bg-card p-5 shadow-[var(--shadow)]">
       <div className="mb-1 flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col items-start gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
           <div className="flex items-center gap-2.5">
             <p className="hidden">Capture</p>
             <h2 className="text-[1.1rem] font-bold text-heading">{t('note.title')}</h2>
@@ -1598,7 +1598,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
               {showSaved ? t('note.saved') : ''}
             </span>
           </div>
-          <div className="flex items-center gap-1" role="group" aria-label={t('note.workspaces')}>
+          <div className="flex w-full min-w-0 items-center gap-1" role="group" aria-label={t('note.workspaces')}>
             {NOTE_WORKSPACES.map((candidateWorkspaceId) => {
               const active = candidateWorkspaceId === workspaceId;
               return (
@@ -1643,7 +1643,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <details className="group relative">
             <summary
               className="grid size-7 cursor-pointer list-none place-items-center rounded-lg text-info transition-colors hover:bg-theme-accent-bg hover:text-heading focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-theme-accent [&::-webkit-details-marker]:hidden"
@@ -1717,9 +1717,18 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
             setBoardOpen((open) => !open);
           }}
         >
-          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="14" rx="2" />
-            <path d="M8 21h8M12 18v3M9 9l2 2 4-4" />
+          <svg viewBox="0 0 24 24" className="size-4" aria-hidden="true">
+            {/* Small fairy-tale castle silhouette; the gate and window are cut out with a mask. */}
+            <mask id="mind-palace-castle-mask">
+              <rect width="24" height="24" fill="#fff" />
+              <path d="M10.4 22v-3.2a1.6 1.6 0 0 1 3.2 0V22z" fill="#000" />
+              <rect x="11.4" y="9.5" width="1.2" height="2" rx=".6" fill="#000" />
+            </mask>
+            <path
+              fill="currentColor"
+              mask="url(#mind-palace-castle-mask)"
+              d="M12 .8 14.6 7.5H9.4z M9.9 7.3h4.2V22H9.9z M5 3.5 7.2 9.5H2.8z M3.3 9.3h3.4V22H3.3z M19 3.5 21.2 9.5H16.8z M17.3 9.3h3.4V22h-3.4z M6.5 13.5h11V22h-11z M6.5 12.3h1.4v1.4H6.5z M9 12.3h.9v1.4H9z M14.1 12.3h.9v1.4h-.9z M16.1 12.3h1.4v1.4h-1.4z"
+            />
           </svg>
           {t('board.button')}
         </button>

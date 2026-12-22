@@ -2299,7 +2299,7 @@ async fn open_board_window(app: tauri::AppHandle) -> Result<(), String> {
     }
     let url = tauri::WebviewUrl::App("index.html?view=board".into());
     let window = tauri::WebviewWindowBuilder::new(&app, "board", url)
-        .title("theHUB · Pano")
+        .title("theHUB · Mind Palace")
         .inner_size(width, height)
         .min_inner_size(480.0, 320.0)
         .resizable(true)

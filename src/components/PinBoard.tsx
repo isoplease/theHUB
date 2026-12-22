@@ -1,6 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLanguage } from '../i18n';
+import corkLarge from '../assets/board/cork-l.webp';
+import corkSmall from '../assets/board/cork-s.webp';
+import corkExtraLarge from '../assets/board/cork-xl.webp';
 import {
   addItem,
   addLink,
@@ -59,6 +62,8 @@ type Gesture =
   | { kind: 'resize'; pointerId: number; id: string; startX: number; startY: number; w: number; h: number; ratio: number | null };
 
 const SIZES: readonly BoardSize[] = ['S', 'L', 'XL'];
+// Cork texture cut to each board size, so it is never stretched.
+const CORK_TEXTURES: Readonly<Record<BoardSize, string>> = { S: corkSmall, L: corkLarge, XL: corkExtraLarge };
 const TEXT_DEFAULT = { w: 260, h: 64 };
 const STICKY_DEFAULT = { w: 220, h: 200 };
 
@@ -588,7 +593,12 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
         <div
           data-board-surface="true"
           className={`absolute top-0 left-0 origin-top-left rounded-[18px] ${surfaceClass}`}
-          style={{ width: dimensions.width, height: dimensions.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+          style={{
+            width: dimensions.width,
+            height: dimensions.height,
+            transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+            ...(board.surface === 'cork' ? { backgroundImage: `url(${CORK_TEXTURES[board.size]})`, backgroundSize: '100% 100%' } : {}),
+          }}
         >
           {[...board.items].sort((a, b) => a.z - b.z).map((item) => {
             const box = preview?.id === item.id ? preview : item;
