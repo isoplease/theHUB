@@ -16,6 +16,7 @@ import {
   MAX_DAY_NOTE_LENGTH,
   normalizeCalendarDayMeta,
 } from '../services/calendar';
+import { holidayName, holidaysByDate, type Holiday } from '../services/holidays';
 import { sharedSyncErrorKey } from '../services/firebaseSharedCards';
 import {
   SharedCalendarFullError,
@@ -434,6 +435,12 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
     });
   }, [monthCursor]);
 
+  // Turkish public and religious holidays: computed on the fly, shown in both personal and shared views.
+  const monthHolidays = useMemo(() => holidaysByDate(monthCursor.getFullYear()), [monthCursor]);
+  const selectedHolidays = useMemo<Holiday[]>(
+    () => holidaysByDate(Number(selectedDate.slice(0, 4))).get(selectedDate) ?? [],
+    [selectedDate],
+  );
   const selectedTodos = shownTodos.filter((todo) => todoDate(todo) === selectedDate);
   const selectedAutomations = shownActiveAutomations.filter((automation) =>
     automationOccursOn(automation, selectedDate),
@@ -732,6 +739,12 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
                 .join(' · ');
               const isSelected = key === selectedDate;
               const isToday = key === dateKey(today);
+              const dayHolidays = monthHolidays.get(key) ?? [];
+              const fullHoliday = dayHolidays.find((holiday) => !holiday.halfDay);
+              const shownHoliday = fullHoliday ?? dayHolidays[0];
+              const holidayLabel = dayHolidays
+                .map((holiday) => `${holidayName(holiday, locale)}${holiday.halfDay ? ` (${t('calendar.halfDay')})` : ''}`)
+                .join(' · ');
               return (
                 <button
                   key={key}
@@ -741,6 +754,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
                       ? 'bg-theme-accent text-white'
                       : 'bg-panel text-heading hover:bg-theme-accent-bg'
                   } ${isToday ? 'ring-1 ring-white/70' : ''}`}
+                  title={holidayLabel || undefined}
                   style={displayAutomation ? {
                     backgroundColor: isSelected ? displayAutomation.color : `${displayAutomation.color}24`,
                     boxShadow: yearlyAutomation
@@ -758,7 +772,21 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
                     setAutomationEditorOpen(false);
                   }}
                 >
-                  <span className={displayAutomation ? 'relative -top-1' : ''}>{day.getDate()}</span>
+                  <span
+                    className={`${displayAutomation ? 'relative -top-1' : ''} ${
+                      fullHoliday && !isSelected && !displayAutomation ? 'font-bold text-red-400' : ''
+                    }`}
+                  >
+                    {day.getDate()}
+                  </span>
+                  {shownHoliday && (
+                    <span
+                      className={`absolute top-1 left-1/2 size-1.5 -translate-x-1/2 rounded-full ${
+                        shownHoliday.kind === 'national' ? 'text-red-500' : 'text-emerald-400'
+                      } ${fullHoliday ? 'bg-current' : 'ring-1 ring-current'}`}
+                      aria-label={holidayLabel}
+                    />
+                  )}
                   {displayAutomation && (
                     <span
                       className={`absolute left-1 truncate text-[0.58rem] leading-none ${hasDeadline ? 'bottom-3' : 'bottom-1'} ${dayMeta?.status ? 'right-5' : 'right-1'}`}
@@ -810,8 +838,23 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
             <p className="mb-2 text-sm font-semibold text-heading">
               {selectedDayFormatter.format(new Date(`${selectedDate}T12:00:00`))}
             </p>
-            {selectedTodos.length > 0 || selectedAutomations.length > 0 ? (
+            {selectedTodos.length > 0 || selectedAutomations.length > 0 || selectedHolidays.length > 0 ? (
               <ul className="flex max-h-20 list-none flex-col gap-1 overflow-y-auto p-0">
+                {selectedHolidays.map((holiday) => (
+                  <li key={`${holiday.date}-${holiday.name.en}`} className="flex items-center gap-2 text-sm text-heading">
+                    <span
+                      className={`size-2.5 shrink-0 rounded-full ${
+                        holiday.kind === 'national' ? 'text-red-500' : 'text-emerald-400'
+                      } ${holiday.halfDay ? 'ring-1 ring-current' : 'bg-current'}`}
+                      aria-hidden="true"
+                    />
+                    <span>{holidayName(holiday, locale)}</span>
+                    <span className="text-[0.65rem] text-info opacity-80">
+                      {t(holiday.kind === 'national' ? 'calendar.nationalHoliday' : 'calendar.religiousHoliday')}
+                      {holiday.halfDay ? ` · ${t('calendar.halfDay')}` : ''}
+                    </span>
+                  </li>
+                ))}
                 {selectedTodos.map((todo) => (
                   <li key={todo.id} className={`text-sm text-info ${todo.completed ? 'line-through opacity-60' : ''}`}>
                     • {tasksConcealed ? '- - -' : todo.title}
