@@ -114,6 +114,20 @@
   color: attr(data-note-color type(<color>), #ffffff) !important;
 }
 
+/* Light mode: text coloured white (the dark-mode default) follows the theme instead. */
+:root[data-theme='light'] .quick-note-editor [data-note-color='#ffffff' i],
+:root[data-theme='light'] .quick-note-editor [data-note-color='#fff' i],
+:root[data-theme='light'] .quick-note-editor [data-note-color='#f8fafc' i] {
+  color: var(--text-h) !important;
+}
+
+/* Light mode: pale status colours made for dark cards are darkened so they stay readable. */
+:root[data-theme='light'] :is(.text-red-200, .text-red-300, .text-red-400) { color: #b91c1c; }
+:root[data-theme='light'] :is(.text-amber-100, .text-amber-200, .text-amber-300, .text-amber-400) { color: #a16207; }
+:root[data-theme='light'] :is(.text-emerald-300, .text-emerald-400) { color: #047857; }
+:root[data-theme='light'] :is(.text-sky-200, .text-sky-300) { color: #0369a1; }
+:root[data-theme='light'] .text-slate-100 { color: var(--text-h); }
+
 @keyframes timer-celebration-glow {
   0%,
   100% {
@@ -457,17 +471,18 @@ html:hover::-webkit-scrollbar-thumb {
   display: none;
 }
 
+/* Light mode: soft grey-blue surfaces instead of bright white, easier on the eyes. */
 :root {
-  --text: #1f2937;
+  --text: #1e293b;
   --text-h: #0f172a;
-  --bg: #f4f7fb;
-  --surface: rgba(255, 255, 255, 0.88);
-  --panel: #eef2ff;
-  --border: #dbe4f0;
+  --bg: #d9dfe7;
+  --surface: rgba(229, 234, 241, 0.95);
+  --panel: #d5dce6;
+  --border: #b9c3d1;
   --accent: #0e1a45;
-  --accent-bg: rgba(14, 26, 69, 0.14);
-  --muted: #64748b;
-  --shadow: 0 20px 45px rgba(15, 23, 42, 0.08);
+  --accent-bg: rgba(14, 26, 69, 0.12);
+  --muted: #4b5870;
+  --shadow: 0 16px 36px rgba(15, 23, 42, 0.1);
 }
 
 :root[data-theme='dark'] {

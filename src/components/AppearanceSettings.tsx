@@ -46,8 +46,25 @@ function backgroundWithTransparency(color: string, transparency = 0): string {
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
 
-function applyColors(colors: CustomColors | null) {
+const LIGHT_BACKGROUND = '#d9dfe7';
+
+function applyColors(colors: CustomColors | null, theme: ThemeMode) {
   const root = document.documentElement;
+  if (colors && theme === 'light') {
+    // Custom colours are made for dark mode; in light mode only the transparency applies.
+    root.style.removeProperty('--custom-card');
+    root.style.removeProperty('--custom-heading');
+    root.style.removeProperty('--custom-info');
+    if (colors.backgroundTransparency > 0) {
+      root.style.setProperty(
+        '--custom-background',
+        backgroundWithTransparency(LIGHT_BACKGROUND, colors.backgroundTransparency),
+      );
+    } else {
+      root.style.removeProperty('--custom-background');
+    }
+    return;
+  }
   if (colors) {
     root.style.setProperty(
       '--custom-background',
@@ -126,7 +143,7 @@ export function AppearanceSettings({
   const [isCustomized, setIsCustomized] = useState(() => window.localStorage.getItem(STORAGE_KEY) !== null);
 
   useEffect(() => {
-    applyColors(isCustomized && theme === 'dark' ? colors : null);
+    applyColors(isCustomized ? colors : null, theme);
     if (isCustomized) {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(colors));
     }

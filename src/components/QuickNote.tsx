@@ -1588,7 +1588,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
               onToggle={toggleNoteVisibility}
             />
             <span
-              className={`text-sm font-semibold text-white transition-opacity duration-200 ${showSaved ? 'opacity-100' : 'opacity-0'}`}
+              className={`text-sm font-semibold text-heading transition-opacity duration-200 ${showSaved ? 'opacity-100' : 'opacity-0'}`}
               aria-live="polite"
             >
               {showSaved ? t('note.saved') : ''}
@@ -1737,7 +1737,7 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
           suppressContentEditableWarning
           spellCheck={false}
           data-placeholder={t('note.placeholder')}
-          className={`quick-note-editor h-[230px] min-h-[160px] max-h-[720px] w-full overflow-y-auto whitespace-pre-wrap rounded-xl border border-theme-border bg-transparent py-2.5 pr-9 pl-3 text-white [tab-size:4] outline-none empty:before:pointer-events-none empty:before:text-info empty:before:content-[attr(data-placeholder)] focus:ring-2 focus:ring-theme-accent/30 [&_li]:my-0.5 [&_mark]:rounded-none [&_mark]:p-0 [&_mark]:text-[#111827] [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-none [&_ul]:pl-6 [&_ul_li]:relative [&_ul_li]:before:absolute [&_ul_li]:before:-left-5 [&_ul_li]:before:w-4 [&_ul_li]:before:text-center [&_ul_li]:before:content-['•'] [&_ul_li[data-marker=hyphen]]:before:content-['-'] ${noteConcealed ? 'pointer-events-none select-none !text-transparent caret-transparent before:!text-transparent [&_*]:!text-transparent [&_mark]:!bg-transparent [&_ul_li]:before:!text-transparent' : ''}`}
+          className={`quick-note-editor h-[230px] min-h-[160px] max-h-[720px] w-full overflow-y-auto whitespace-pre-wrap rounded-xl border border-theme-border bg-transparent py-2.5 pr-9 pl-3 text-heading [tab-size:4] outline-none empty:before:pointer-events-none empty:before:text-info empty:before:content-[attr(data-placeholder)] focus:ring-2 focus:ring-theme-accent/30 [&_li]:my-0.5 [&_mark]:rounded-none [&_mark]:p-0 [&_mark]:text-[#111827] [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-none [&_ul]:pl-6 [&_ul_li]:relative [&_ul_li]:before:absolute [&_ul_li]:before:-left-5 [&_ul_li]:before:w-4 [&_ul_li]:before:text-center [&_ul_li]:before:content-['•'] [&_ul_li[data-marker=hyphen]]:before:content-['-'] ${noteConcealed ? 'pointer-events-none select-none !text-transparent caret-transparent before:!text-transparent [&_*]:!text-transparent [&_mark]:!bg-transparent [&_ul_li]:before:!text-transparent' : ''}`}
           onInput={syncEditorContent}
           onKeyDown={handleEditorKeyDown}
           onMouseUp={rememberSelection}

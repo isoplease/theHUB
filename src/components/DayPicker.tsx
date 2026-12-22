@@ -115,7 +115,7 @@ export function DayPicker({ value, month, year, todayKey, locale, label, onChang
               role="option"
               aria-selected={item.day === value}
               className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-sm ${
-                item.isToday ? 'border-white' : 'border-transparent'
+                item.isToday ? 'border-heading' : 'border-transparent'
               } ${
                 item.day === value ? 'bg-theme-accent text-white' : item.day === highlighted ? 'bg-theme-accent-bg text-heading' : 'text-heading'
               } ${item.weekday ? '' : 'opacity-40'}`}

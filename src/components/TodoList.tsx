@@ -650,7 +650,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
                   </time>
                   <button
                     type="button"
-                    className="cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-1 text-[0.68rem] font-semibold text-white transition-transform duration-150 hover:-translate-y-px"
+                    className="cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-1 text-[0.68rem] font-semibold text-heading transition-transform duration-150 hover:-translate-y-px"
                     aria-label={tasksConcealed
                       ? t('tasks.deleteTitle')
                       : t('tasks.deleteNamed', { name: todo.title })}
@@ -753,7 +753,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
                     isSelected
                       ? 'bg-theme-accent text-white'
                       : 'bg-panel text-heading hover:bg-theme-accent-bg'
-                  } ${isToday ? 'ring-1 ring-white/70' : ''}`}
+                  } ${isToday ? 'ring-1 ring-heading/70' : ''}`}
                   title={holidayLabel || undefined}
                   style={displayAutomation ? {
                     backgroundColor: isSelected ? displayAutomation.color : `${displayAutomation.color}24`,
@@ -796,7 +796,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
                     </span>
                   )}
                   {taskCount > 0 && (
-                    <span className="absolute top-0.5 left-1 min-w-4 rounded-full bg-white px-1 text-[0.6rem] font-bold text-slate-900">
+                    <span className="absolute top-0.5 left-1 min-w-4 rounded-full bg-slate-800 px-1 text-[0.6rem] font-bold text-white dark:bg-white dark:text-slate-900">
                       {taskCount}
                     </span>
                   )}
@@ -811,7 +811,7 @@ export function TodoList({ onCountChange, onAutomationCountChange, onTasksSnapsh
                   )}
                   {hasDayNote && (
                     <span
-                      className="absolute top-0.5 right-1 text-[0.7rem] leading-none text-white [text-shadow:0_1px_3px_rgba(15,23,42,0.9)]"
+                      className="absolute top-0.5 right-1 text-[0.7rem] leading-none text-heading dark:[text-shadow:0_1px_3px_rgba(15,23,42,0.9)]"
                       aria-label={t('calendar.hasNote')}
                       title={t('calendar.hasNote')}
                     >
