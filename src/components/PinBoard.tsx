@@ -878,21 +878,6 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                 </>
               ) : item ? (
                 <>
-                  <button type="button" role="menuitem" className={row} onClick={run(() => setLinkFrom({ id: item.id, style: 'string' }))}>
-                    〰 {t('board.connectString')}
-                  </button>
-                  <button type="button" role="menuitem" className={row} onClick={run(() => setLinkFrom({ id: item.id, style: 'arrow' }))}>
-                    ➜ {t('board.connectArrow')}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={row}
-                    onClick={run(() => change(item.id, { badge: item.badge === undefined ? nextBadge(board) : undefined }))}
-                  >
-                    {item.badge === undefined ? `① ${t('board.addStep')}` : `⊘ ${t('board.removeStep')}`}
-                  </button>
-                  <div className="my-0.5 h-px bg-theme-border" />
                   <button type="button" role="menuitem" className={row} onClick={run(() => change(item.id, { locked: !item.locked }))}>
                     {item.locked ? `🔓 ${t('board.unlock')}` : `🔒 ${t('board.lock')}`}
                   </button>
@@ -901,6 +886,9 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                       ✎ {t('board.edit')}
                     </button>
                   )}
+                  <button type="button" role="menuitem" className={row} onClick={run(() => commit(bringToFront(board, item.id)))}>
+                    ⬆ {t('board.toFront')}
+                  </button>
                   {item.kind === 'sticky' && (
                     <div className="flex items-center gap-1.5 px-2 py-1" role="group" aria-label={t('board.paperColor')}>
                       <span className="w-12 shrink-0 text-[10px] text-info">{t('board.paperColor')}</span>
@@ -963,9 +951,22 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                       ⤢ {t('board.realSize')}
                     </button>
                   )}
-                  <button type="button" role="menuitem" className={row} onClick={run(() => commit(bringToFront(board, item.id)))}>
-                    ⬆ {t('board.toFront')}
+                  <div className="my-0.5 h-px bg-theme-border" />
+                  <button type="button" role="menuitem" className={row} onClick={run(() => setLinkFrom({ id: item.id, style: 'string' }))}>
+                    〰 {t('board.connectString')}
                   </button>
+                  <button type="button" role="menuitem" className={row} onClick={run(() => setLinkFrom({ id: item.id, style: 'arrow' }))}>
+                    ➜ {t('board.connectArrow')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={row}
+                    onClick={run(() => change(item.id, { badge: item.badge === undefined ? nextBadge(board) : undefined }))}
+                  >
+                    {item.badge === undefined ? `① ${t('board.addStep')}` : `⊘ ${t('board.removeStep')}`}
+                  </button>
+                  <div className="my-0.5 h-px bg-theme-border" />
                   <button
                     type="button"
                     role="menuitem"
