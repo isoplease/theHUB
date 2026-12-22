@@ -27,6 +27,7 @@ import { useLanguage } from '../i18n';
 import { VisibilityToggle } from './VisibilityToggle';
 import SharedLinksBoard from './SharedLinksBoard';
 import { PinBoard } from './PinBoard';
+import { RainbowColorButton } from './RainbowColorButton';
 import { maskEmail } from '../services/sharedLinks';
 import { keysFromLineIndices, noteLineKeys, sanitizeConcealedKeys } from '../services/noteLineKeys';
 
@@ -1929,19 +1930,15 @@ function QuickNoteWorkspace({ dragHandle, workspaceId, onWorkspaceChange }: Quic
         >
           I
         </button>
-        <label
-          className="grid size-7 cursor-pointer place-items-center rounded-lg border border-theme-border bg-panel transition-colors hover:bg-theme-accent-bg"
-          title={t('note.textColorTitle')}
-          onMouseDown={rememberSelection}
-        >
-          <input
-            type="color"
+        <span className="grid size-7 place-items-center rounded-lg border border-theme-border bg-panel transition-colors hover:bg-theme-accent-bg">
+          <RainbowColorButton
             value={noteColorPickerValue}
-            aria-label={t('note.textColor')}
-            className="size-[18px] cursor-pointer rounded-[3px] border-0 bg-transparent p-0"
-            onInput={(event) => applyNoteTextColor(event.currentTarget.value)}
+            label={t('note.textColorTitle')}
+            size={18}
+            onMouseDown={rememberSelection}
+            onPick={applyNoteTextColor}
           />
-        </label>
+        </span>
       </div>
       <button
         ref={saveButtonRef}

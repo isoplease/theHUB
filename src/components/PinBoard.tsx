@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLanguage } from '../i18n';
+import { RainbowColorButton } from './RainbowColorButton';
 import corkLarge from '../assets/board/cork-l.webp';
 import corkSmall from '../assets/board/cork-s.webp';
 import corkExtraLarge from '../assets/board/cork-xl.webp';
@@ -27,6 +28,7 @@ import {
   removeItem,
   resizeBoard,
   STICKY_COLORS,
+  TEXT_COLORS,
   updateItem,
   zoomAt,
   type BoardItem,
@@ -677,12 +679,15 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                     maxLength={MAX_BOARD_TEXT_LENGTH}
                     placeholder={t('board.typeHere')}
                     className="board-text size-full resize-none bg-transparent outline-none placeholder:text-slate-500"
+                    style={item.textColor ? { color: item.textColor } : undefined}
                     onPointerDown={(event) => event.stopPropagation()}
                     onChange={(event) => change(item.id, { text: event.target.value })}
                     onBlur={() => finishEditing(item)}
                   />
                 ) : (
-                  <div className="board-text size-full overflow-hidden break-words whitespace-pre-wrap">{item.text}</div>
+                  <div className="board-text size-full overflow-hidden break-words whitespace-pre-wrap" style={item.textColor ? { color: item.textColor } : undefined}>
+                    {item.text}
+                  </div>
                 )}
                 {item.kind === 'sticky' && <span className="board-pin" aria-hidden="true" />}
                 {item.locked && <span className="absolute -top-2 -right-2 text-sm" aria-label={t('board.locked')}>🔒</span>}
@@ -813,7 +818,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
           const item = menu.itemId ? board.items.find((entry) => entry.id === menu.itemId) ?? null : null;
           const link = menu.linkId ? board.links.find((entry) => entry.id === menu.linkId) ?? null : null;
           const viewport = viewportRef.current;
-          const menuWidth = 196;
+          const menuWidth = 236;
           const left = Math.max(4, Math.min(menu.x, (viewport?.clientWidth ?? menuWidth) - menuWidth - 4));
           const top = Math.max(4, Math.min(menu.y, (viewport?.clientHeight ?? 300) - (link ? 170 : item ? 300 : 290)));
           const row = 'flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-heading hover:bg-theme-accent-bg disabled:cursor-not-allowed disabled:opacity-50';
@@ -897,17 +902,43 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                     </button>
                   )}
                   {item.kind === 'sticky' && (
-                    <div className="flex gap-1.5 px-2 py-1" role="group" aria-label={t('board.color')}>
+                    <div className="flex items-center gap-1.5 px-2 py-1" role="group" aria-label={t('board.paperColor')}>
+                      <span className="w-12 shrink-0 text-[10px] text-info">{t('board.paperColor')}</span>
                       {STICKY_COLORS.map((color) => (
                         <button
                           key={color}
                           type="button"
                           className={`size-5 cursor-pointer rounded-full border ${item.color === color ? 'border-heading' : 'border-black/20'}`}
                           style={{ backgroundColor: color }}
-                          aria-label={t('board.color')}
+                          aria-label={t('board.paperColor')}
                           onClick={run(() => change(item.id, { color }))}
                         />
                       ))}
+                      <RainbowColorButton
+                        value={item.color ?? STICKY_COLORS[0]}
+                        label={t('board.anyColor')}
+                        onPick={(color) => change(item.id, { color })}
+                      />
+                    </div>
+                  )}
+                  {item.kind !== 'image' && (
+                    <div className="flex items-center gap-1.5 px-2 py-1" role="group" aria-label={t('board.textColor')}>
+                      <span className="w-12 shrink-0 text-[10px] text-info">{t('board.textColor')}</span>
+                      {TEXT_COLORS.map((color) => (
+                        <button
+                          key={color}
+                          type="button"
+                          className={`size-5 cursor-pointer rounded-full border ${(item.textColor ?? TEXT_COLORS[0]) === color ? 'border-heading' : 'border-black/20'}`}
+                          style={{ backgroundColor: color }}
+                          aria-label={t('board.textColor')}
+                          onClick={run(() => change(item.id, { textColor: color }))}
+                        />
+                      ))}
+                      <RainbowColorButton
+                        value={item.textColor ?? TEXT_COLORS[0]}
+                        label={t('board.anyColor')}
+                        onPick={(color) => change(item.id, { textColor: color })}
+                      />
                     </div>
                   )}
                   {item.kind === 'image' && (

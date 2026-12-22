@@ -16,6 +16,7 @@ export const MAX_BOARD_ITEMS = 400;
 export const MAX_BOARD_LINKS = 600;
 export const MAX_CAPTION_LENGTH = 120;
 export const LINK_COLORS = ['#dc2626', '#2563eb', '#16a34a', '#111827'] as const;
+export const TEXT_COLORS = ['#1f2937', '#b91c1c', '#1d4ed8', '#15803d', '#ffffff'] as const;
 export type BoardLinkStyle = 'string' | 'arrow';
 export const MAX_BOARD_TEXT_LENGTH = 10_000;
 export const MIN_ITEM_SIZE = 24;
@@ -31,6 +32,8 @@ export interface BoardItem {
   readonly locked: boolean;
   readonly text?: string;
   readonly color?: string;
+  /** Text colour for text boxes and sticky notes. */
+  readonly textColor?: string;
   readonly imageId?: string;
   readonly naturalWidth?: number;
   readonly naturalHeight?: number;
@@ -109,6 +112,7 @@ export function sanitizeBoardState(value: unknown): BoardState {
         z: finite(item.z, 0),
         locked: item.locked === true,
         ...(kind !== 'image' ? { text: typeof item.text === 'string' ? item.text.slice(0, MAX_BOARD_TEXT_LENGTH) : '' } : {}),
+        ...(kind !== 'image' && typeof item.textColor === 'string' && COLOR_PATTERN.test(item.textColor) ? { textColor: item.textColor } : {}),
         ...(kind === 'sticky' ? { color: typeof item.color === 'string' && COLOR_PATTERN.test(item.color) ? item.color : STICKY_COLORS[0] } : {}),
         ...(kind === 'image'
           ? {

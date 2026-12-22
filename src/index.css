@@ -601,3 +601,8 @@ html:hover::-webkit-scrollbar-thumb {
   font-weight: 800;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
 }
+
+/* "Any colour" button: a small rainbow disc. */
+.board-rainbow {
+  background: conic-gradient(from 90deg, #ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444);
+}
