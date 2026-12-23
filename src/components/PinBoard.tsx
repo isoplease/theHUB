@@ -93,6 +93,60 @@ function readImageSize(blob: Blob): Promise<{ width: number; height: number }> {
   });
 }
 
+/**
+ * Font size field: typing is kept as a draft and only applied when it is a size within
+ * 6–60 pt (so typing "25" no longer jumps through 6 or 60); Enter or leaving the field
+ * applies the closest allowed size.
+ */
+function FontSizeInput({ value, label, onCommit }: { value: number; label: string; onCommit: (size: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  const focusedRef = useRef(false);
+  // Follow changes made with the - / + buttons, but never while the user is typing.
+  useEffect(() => {
+    if (!focusedRef.current) setDraft(String(value));
+  }, [value]);
+  const commitDraft = () => {
+    const parsed = Number(draft);
+    if (draft.trim() === '' || !Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const size = clampFontSize(parsed);
+    setDraft(String(size));
+    if (size !== value) onCommit(size);
+  };
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      value={draft}
+      aria-label={label}
+      title={`${MIN_FONT_PT}–${MAX_FONT_PT} pt`}
+      className="h-6 w-12 rounded border border-theme-border bg-panel px-1 text-center text-xs text-heading outline-none focus:border-theme-accent"
+      onChange={(event) => {
+        const next = event.target.value.replace(/[^0-9]/g, '').slice(0, 2);
+        setDraft(next);
+        const parsed = Number(next);
+        if (next !== '' && parsed >= MIN_FONT_PT && parsed <= MAX_FONT_PT) onCommit(parsed);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commitDraft();
+        }
+      }}
+      onFocus={(event) => {
+        focusedRef.current = true;
+        event.currentTarget.select();
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        commitDraft();
+      }}
+    />
+  );
+}
+
 export function PinBoard({ variant, onClose }: PinBoardProps) {
   const { t } = useLanguage();
   const [board, setBoard] = useState<BoardState | null>(null);
@@ -977,18 +1031,10 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                       >
                         −
                       </button>
-                      <input
-                        type="number"
-                        min={MIN_FONT_PT}
-                        max={MAX_FONT_PT}
-                        step={1}
+                      <FontSizeInput
                         value={item.fontSize ?? DEFAULT_FONT_PT}
-                        aria-label={t('board.fontSize')}
-                        className="h-6 w-12 rounded border border-theme-border bg-panel px-1 text-center text-xs text-heading outline-none focus:border-theme-accent"
-                        onChange={(event) => {
-                          const value = Number(event.target.value);
-                          if (Number.isFinite(value) && value > 0) change(item.id, { fontSize: clampFontSize(value) });
-                        }}
+                        label={t('board.fontSize')}
+                        onCommit={(fontSize) => change(item.id, { fontSize })}
                       />
                       <button
                         type="button"
