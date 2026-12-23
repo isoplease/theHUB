@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useLanguage } from '../i18n';
 import { RainbowColorButton } from './RainbowColorButton';
 import { cssFontFamily, loadSystemFonts } from '../services/systemFonts';
@@ -147,6 +148,52 @@ function FontSizeInput({ value, label, onCommit }: { value: number; label: strin
   );
 }
 
+/**
+ * Right-click menu drawn on top of the whole window (not inside the board area), so it is
+ * never cut off or squeezed. It opens at the cursor and moves back in if it would leave
+ * the window; a click anywhere outside closes it.
+ */
+function BoardMenu({ x, y, onClose, children }: { x: number; y: number; onClose: () => void; children: ReactNode }) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState({ left: x, top: y });
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    const margin = 8;
+    const { width, height } = menu.getBoundingClientRect();
+    setPosition({
+      left: Math.max(margin, Math.min(x, window.innerWidth - width - margin)),
+      top: Math.max(margin, Math.min(y, window.innerHeight - height - margin)),
+    });
+  }, [x, y]);
+
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) onClose();
+    };
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    return () => window.removeEventListener('pointerdown', handlePointerDown, true);
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      className="fixed z-[2147483000] flex max-h-[calc(100vh-16px)] w-64 flex-col gap-0.5 overflow-y-auto rounded-lg border border-theme-border bg-card p-1 shadow-[var(--shadow)]"
+      style={position}
+      role="menu"
+      onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
 export function PinBoard({ variant, onClose }: PinBoardProps) {
   const { t } = useLanguage();
   const [board, setBoard] = useState<BoardState | null>(null);
@@ -159,6 +206,8 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
+    clientX: number;
+    clientY: number;
     point: { x: number; y: number };
     itemId: string | null;
     linkId: string | null;
@@ -664,7 +713,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
           setLinkFrom(null);
           setLinkCursor(null);
           setEditingId(null);
-          setMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, point: toBoardPoint(event.clientX, event.clientY), itemId, linkId });
+          setMenu({ x: event.clientX - rect.left, y: event.clientY - rect.top, clientX: event.clientX, clientY: event.clientY, point: toBoardPoint(event.clientX, event.clientY), itemId, linkId });
         }}
         onPointerEnter={() => {
           hoverRef.current = true;
@@ -908,24 +957,16 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
           const item = menu.itemId ? board.items.find((entry) => entry.id === menu.itemId) ?? null : null;
           const link = menu.linkId ? board.links.find((entry) => entry.id === menu.linkId) ?? null : null;
           const viewport = viewportRef.current;
-          const menuWidth = 236;
-          const left = Math.max(4, Math.min(menu.x, (viewport?.clientWidth ?? menuWidth) - menuWidth - 4));
-          const top = Math.max(4, Math.min(menu.y, (viewport?.clientHeight ?? 300) - (link ? 170 : item ? 400 : 290)));
           const row = 'flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-heading hover:bg-theme-accent-bg disabled:cursor-not-allowed disabled:opacity-50';
           const run = (action: () => void) => () => {
             setMenu(null);
             action();
           };
           return (
-            <div
-              className="absolute z-[100000] flex max-h-[calc(100%-8px)] flex-col gap-0.5 overflow-y-auto rounded-lg border border-theme-border bg-card p-1 shadow-[var(--shadow)]"
-              style={{ left, top, width: menuWidth }}
-              role="menu"
-              onPointerDown={(event) => event.stopPropagation()}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-              }}
+            <BoardMenu
+              x={menu.clientX}
+              y={menu.clientY}
+              onClose={() => setMenu(null)}
             >
               {link ? (
                 <>
@@ -947,7 +988,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                       <button
                         key={color}
                         type="button"
-                        className={`size-5 cursor-pointer rounded-full border ${link.color === color ? 'border-heading' : 'border-black/20'}`}
+                        className={`size-5 shrink-0 cursor-pointer rounded-full border ${link.color === color ? 'border-heading' : 'border-black/20'}`}
                         style={{ backgroundColor: color }}
                         aria-label={t('board.color')}
                         onClick={run(() => commit(updateLink(board, link.id, { color })))}
@@ -986,7 +1027,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                         <button
                           key={color}
                           type="button"
-                          className={`size-5 cursor-pointer rounded-full border ${item.color === color ? 'border-heading' : 'border-black/20'}`}
+                          className={`size-5 shrink-0 cursor-pointer rounded-full border ${item.color === color ? 'border-heading' : 'border-black/20'}`}
                           style={{ backgroundColor: color }}
                           aria-label={t('board.paperColor')}
                           onClick={run(() => change(item.id, { color }))}
@@ -1006,7 +1047,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                         <button
                           key={color}
                           type="button"
-                          className={`size-5 cursor-pointer rounded-full border ${(item.textColor ?? TEXT_COLORS[0]) === color ? 'border-heading' : 'border-black/20'}`}
+                          className={`size-5 shrink-0 cursor-pointer rounded-full border ${(item.textColor ?? TEXT_COLORS[0]) === color ? 'border-heading' : 'border-black/20'}`}
                           style={{ backgroundColor: color }}
                           aria-label={t('board.textColor')}
                           onClick={run(() => change(item.id, { textColor: color }))}
@@ -1180,7 +1221,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                   )}
                 </>
               )}
-            </div>
+            </BoardMenu>
           );
         })()}
       </div>
