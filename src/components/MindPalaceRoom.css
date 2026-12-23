@@ -1,0 +1,93 @@
+/* EXPERIMENT: parallax room behind the Mind Palace board. Remove together with MindPalaceRoom.tsx. */
+.mp-room {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #10152a;
+}
+
+.mp-layer {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.mp-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, rgba(8, 11, 24, 0.15) 35%, rgba(8, 11, 24, 0.7) 100%);
+}
+
+/* Small signs of life; all switched off when Windows asks for less motion. */
+.mp-star {
+  animation: mp-twinkle 4s ease-in-out infinite;
+}
+
+.mp-star:nth-child(2n) {
+  animation-delay: 1.3s;
+}
+
+.mp-star:nth-child(3n) {
+  animation-delay: 2.6s;
+}
+
+.mp-glow {
+  animation: mp-flicker 6s ease-in-out infinite;
+}
+
+.mp-moth {
+  animation: mp-moth 7s ease-in-out infinite;
+  transform-box: fill-box;
+}
+
+.mp-leaf {
+  animation: mp-sway 5s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: bottom center;
+}
+
+.mp-steam {
+  animation: mp-steam 3.5s ease-in-out infinite;
+}
+
+@keyframes mp-twinkle {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes mp-flicker {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.88; }
+  50% { opacity: 0.96; }
+}
+
+@keyframes mp-moth {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-46px, -24px); }
+  50% { transform: translate(-10px, 30px); }
+  75% { transform: translate(34px, -12px); }
+}
+
+@keyframes mp-sway {
+  0%, 100% { transform: rotate(-1.5deg); }
+  50% { transform: rotate(1.5deg); }
+}
+
+@keyframes mp-steam {
+  0% { opacity: 0; transform: translateY(6px); }
+  40% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-star,
+  .mp-glow,
+  .mp-moth,
+  .mp-leaf,
+  .mp-steam {
+    animation: none;
+  }
+}
