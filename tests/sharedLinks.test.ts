@@ -58,3 +58,12 @@ test('maskEmail hides the end of the address', () => {
   assert.equal(maskEmail('ab@gmail.com'), 'ab@gmail.com');
   assert.equal(maskEmail('a@b.co'), 'a@b.co');
 });
+
+test('groups move up and down', async () => {
+  const { moveLinkGroup } = await import('../src/services/sharedLinks.ts');
+  const groups = [{ id: 'a', name: 'A', links: [] }, { id: 'b', name: 'B', links: [] }, { id: 'c', name: 'C', links: [] }];
+  assert.deepEqual(moveLinkGroup(groups, 'c', -1).map((group) => group.id), ['a', 'c', 'b']);
+  assert.deepEqual(moveLinkGroup(groups, 'a', 1).map((group) => group.id), ['b', 'a', 'c']);
+  assert.deepEqual(moveLinkGroup(groups, 'a', -1).map((group) => group.id), ['a', 'b', 'c']);
+  assert.deepEqual(moveLinkGroup(groups, 'c', 1).map((group) => group.id), ['a', 'b', 'c']);
+});

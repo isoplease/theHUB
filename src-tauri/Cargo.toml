@@ -1,6 +1,6 @@
 [package]
 name = "thehub"
-version = "4.1.16"
+version = "4.1.17"
 description = "theHUB desktop workspace built with Tauri, React and TypeScript"
 authors = ["isoplease"]
 license = "MIT"

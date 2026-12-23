@@ -109,3 +109,17 @@ test('font size and family are kept within limits', async () => {
   assert.equal(clampFontSize(13.6), 14);
   assert.equal(isSafeFontFamily('Çalıştırma Sans'), true);
 });
+
+test('the view keeps the board on screen', async () => {
+  const { clampView, VIEW_EDGE_SLACK } = await import('../src/services/board.ts');
+  // Zoomed in (board bigger than the view): edges can only go a little past the view.
+  const far = clampView({ x: 5000, y: -9000, zoom: 1 }, 'S', 800, 500);
+  assert.equal(far.x, VIEW_EDGE_SLACK);
+  assert.equal(far.y, 500 - 1000 - VIEW_EDGE_SLACK);
+  // Zoomed out (board smaller than the view): it stays inside, with a little slack.
+  const small = clampView({ x: -400, y: 900, zoom: 0.3 }, 'S', 800, 500);
+  assert.equal(small.x, -VIEW_EDGE_SLACK);
+  assert.equal(small.y, 500 - 300 + VIEW_EDGE_SLACK);
+  // Zoom cannot shrink the board to a dot.
+  assert.ok(clampView({ x: 0, y: 0, zoom: 0.01 }, 'XL', 800, 500).zoom > 0.05);
+});

@@ -102,6 +102,16 @@ export function renameLinkGroup(groups: readonly SharedLinkGroup[], groupId: str
   return groups.map((group) => (group.id === groupId ? { ...group, name: normalized } : group));
 }
 
+/** Moves a group one place up (-1) or down (+1); the ends stay where they are. */
+export function moveLinkGroup(groups: readonly SharedLinkGroup[], groupId: string, direction: -1 | 1): SharedLinkGroup[] {
+  const index = groups.findIndex((group) => group.id === groupId);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= groups.length) return [...groups];
+  const next = [...groups];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
 export function removeLinkGroup(groups: readonly SharedLinkGroup[], groupId: string): SharedLinkGroup[] {
   return groups.filter((group) => group.id !== groupId);
 }
