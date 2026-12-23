@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { useLanguage } from '../i18n';
 import { RainbowColorButton } from './RainbowColorButton';
 import { cssFontFamily, loadSystemFonts } from '../services/systemFonts';
-import { MindPalaceRoom } from './MindPalaceRoom'; // MindPalaceRoom (experiment)
 import corkLarge from '../assets/board/cork-l.webp';
 import corkSmall from '../assets/board/cork-s.webp';
 import corkExtraLarge from '../assets/board/cork-xl.webp';
@@ -610,7 +609,6 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
           hoverRef.current = false;
         }}
       >
-        {/* MindPalaceRoom (experiment) */ variant === 'window' && <MindPalaceRoom view={view} boardWidth={dimensions.width} boardHeight={dimensions.height} />}
         <div
           data-board-surface="true"
           className={`absolute top-0 left-0 origin-top-left rounded-[18px] ${surfaceClass}`}
