@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod fonts;
 mod convert;
 mod pdf_pages;
 #[cfg(target_os = "windows")]
@@ -2406,6 +2407,7 @@ fn main() {
             save_screenshot,
             save_screenshot_as,
             open_board_window,
+            fonts::list_system_fonts,
             open_shortcut_path,
             open_shortcut_url,
             get_shortcut_icon,

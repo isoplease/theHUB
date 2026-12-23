@@ -93,3 +93,19 @@ test('sanitize keeps only links between existing items', () => {
   assert.deepEqual(state.links.map((link) => link.id), ['ok']);
   assert.equal(state.links[0].style, 'arrow');
 });
+
+test('font size and family are kept within limits', async () => {
+  const { clampFontSize, isSafeFontFamily } = await import('../src/services/board.ts');
+  const state = sanitizeBoardState({
+    items: [
+      { ...text('a', 0, 0), fontSize: 200, fontFamily: 'Segoe UI Light' },
+      { ...text('b', 0, 0), fontSize: 2, fontFamily: 'x"; background:url(evil)' },
+    ],
+  });
+  assert.equal(state.items[0].fontSize, 60);
+  assert.equal(state.items[0].fontFamily, 'Segoe UI Light');
+  assert.equal(state.items[1].fontSize, 6);
+  assert.equal(state.items[1].fontFamily, undefined);
+  assert.equal(clampFontSize(13.6), 14);
+  assert.equal(isSafeFontFamily('Çalıştırma Sans'), true);
+});
