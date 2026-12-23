@@ -12,20 +12,15 @@ interface RainbowColorButtonProps {
 }
 
 // A rainbow disc that opens the system colour picker, so "any colour" is easy to spot
-// next to the preset colours. A small dot in the middle shows the current colour.
+// next to the preset colours.
 export function RainbowColorButton({ value, label, onPick, onMouseDown, size = 20, className = '' }: RainbowColorButtonProps) {
   return (
     <label
-      className={`board-rainbow relative inline-grid shrink-0 cursor-pointer place-items-center rounded-full border border-black/20 ${className}`}
+      className={`board-rainbow relative inline-block shrink-0 cursor-pointer rounded-full border border-black/20 ${className}`}
       style={{ width: size, height: size }}
       title={label}
       onMouseDown={onMouseDown}
     >
-      <span
-        className="rounded-full border border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,0.25)]"
-        style={{ width: Math.round(size * 0.4), height: Math.round(size * 0.4), backgroundColor: value }}
-        aria-hidden="true"
-      />
       <input
         type="color"
         value={value}

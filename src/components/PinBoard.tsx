@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useLanguage } from '../i18n';
 import { RainbowColorButton } from './RainbowColorButton';
+import { cssFontFamily, loadSystemFonts } from '../services/systemFonts';
 import corkLarge from '../assets/board/cork-l.webp';
 import corkSmall from '../assets/board/cork-s.webp';
 import corkExtraLarge from '../assets/board/cork-xl.webp';
@@ -29,6 +30,10 @@ import {
   resizeBoard,
   STICKY_COLORS,
   TEXT_COLORS,
+  clampFontSize,
+  DEFAULT_FONT_PT,
+  MAX_FONT_PT,
+  MIN_FONT_PT,
   updateItem,
   zoomAt,
   type BoardItem,
@@ -109,6 +114,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const imagePointRef = useRef<{ x: number; y: number } | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -207,6 +213,17 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   useEffect(() => () => {
     for (const url of Object.values(imageUrlsRef.current)) URL.revokeObjectURL(url);
   }, []);
+
+  useEffect(() => {
+    if (!menu?.itemId || systemFonts.length > 0) return;
+    let active = true;
+    void loadSystemFonts().then((fonts) => {
+      if (active) setSystemFonts(fonts);
+    });
+    return () => {
+      active = false;
+    };
+  }, [menu, systemFonts.length]);
 
   // ---- view: fit once, wheel zoom only while the mouse is over the board ----
   const fitToViewport = useCallback(() => {
@@ -679,13 +696,22 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                     maxLength={MAX_BOARD_TEXT_LENGTH}
                     placeholder={t('board.typeHere')}
                     className="board-text size-full resize-none bg-transparent outline-none placeholder:text-slate-500"
-                    style={item.textColor ? { color: item.textColor } : undefined}
+                    style={{
+                      color: item.textColor,
+                      fontSize: `${item.fontSize ?? DEFAULT_FONT_PT}pt`,
+                      fontFamily: cssFontFamily(item.fontFamily),
+                    }}
                     onPointerDown={(event) => event.stopPropagation()}
                     onChange={(event) => change(item.id, { text: event.target.value })}
                     onBlur={() => finishEditing(item)}
                   />
                 ) : (
-                  <div className="board-text size-full overflow-hidden break-words whitespace-pre-wrap" style={item.textColor ? { color: item.textColor } : undefined}>
+                  <div className="board-text size-full overflow-hidden break-words whitespace-pre-wrap" style={{
+                      color: item.textColor,
+                      fontSize: `${item.fontSize ?? DEFAULT_FONT_PT}pt`,
+                      fontFamily: cssFontFamily(item.fontFamily),
+                    }}
+                  >
                     {item.text}
                   </div>
                 )}
@@ -820,7 +846,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
           const viewport = viewportRef.current;
           const menuWidth = 236;
           const left = Math.max(4, Math.min(menu.x, (viewport?.clientWidth ?? menuWidth) - menuWidth - 4));
-          const top = Math.max(4, Math.min(menu.y, (viewport?.clientHeight ?? 300) - (link ? 170 : item ? 300 : 290)));
+          const top = Math.max(4, Math.min(menu.y, (viewport?.clientHeight ?? 300) - (link ? 170 : item ? 400 : 290)));
           const row = 'flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-heading hover:bg-theme-accent-bg disabled:cursor-not-allowed disabled:opacity-50';
           const run = (action: () => void) => () => {
             setMenu(null);
@@ -828,7 +854,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
           };
           return (
             <div
-              className="absolute z-[100000] flex flex-col gap-0.5 rounded-lg border border-theme-border bg-card p-1 shadow-[var(--shadow)]"
+              className="absolute z-[100000] flex max-h-[calc(100%-8px)] flex-col gap-0.5 overflow-y-auto rounded-lg border border-theme-border bg-card p-1 shadow-[var(--shadow)]"
               style={{ left, top, width: menuWidth }}
               role="menu"
               onPointerDown={(event) => event.stopPropagation()}
@@ -927,6 +953,62 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                         label={t('board.anyColor')}
                         onPick={(color) => change(item.id, { textColor: color })}
                       />
+                    </div>
+                  )}
+                  {item.kind !== 'image' && (
+                    <div className="flex items-center gap-1.5 px-2 py-1" role="group" aria-label={t('board.fontSize')}>
+                      <span className="w-12 shrink-0 text-[10px] text-info">{t('board.fontSize')}</span>
+                      <button
+                        type="button"
+                        className="grid size-6 cursor-pointer place-items-center rounded border border-theme-border text-sm text-heading hover:bg-theme-accent-bg disabled:opacity-40"
+                        aria-label={t('board.fontSmaller')}
+                        disabled={(item.fontSize ?? DEFAULT_FONT_PT) <= MIN_FONT_PT}
+                        onClick={() => change(item.id, { fontSize: clampFontSize((item.fontSize ?? DEFAULT_FONT_PT) - 1) })}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={MIN_FONT_PT}
+                        max={MAX_FONT_PT}
+                        step={1}
+                        value={item.fontSize ?? DEFAULT_FONT_PT}
+                        aria-label={t('board.fontSize')}
+                        className="h-6 w-12 rounded border border-theme-border bg-panel px-1 text-center text-xs text-heading outline-none focus:border-theme-accent"
+                        onChange={(event) => {
+                          const value = Number(event.target.value);
+                          if (Number.isFinite(value) && value > 0) change(item.id, { fontSize: clampFontSize(value) });
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="grid size-6 cursor-pointer place-items-center rounded border border-theme-border text-sm text-heading hover:bg-theme-accent-bg disabled:opacity-40"
+                        aria-label={t('board.fontBigger')}
+                        disabled={(item.fontSize ?? DEFAULT_FONT_PT) >= MAX_FONT_PT}
+                        onClick={() => change(item.id, { fontSize: clampFontSize((item.fontSize ?? DEFAULT_FONT_PT) + 1) })}
+                      >
+                        +
+                      </button>
+                      <span className="text-[10px] text-info">pt</span>
+                    </div>
+                  )}
+                  {item.kind !== 'image' && (
+                    <div className="flex items-center gap-1.5 px-2 py-1">
+                      <span className="w-12 shrink-0 text-[10px] text-info">{t('board.font')}</span>
+                      <select
+                        value={item.fontFamily ?? ''}
+                        aria-label={t('board.font')}
+                        className="h-6 min-w-0 flex-1 cursor-pointer rounded border border-theme-border bg-panel px-1 text-xs text-heading outline-none focus:border-theme-accent"
+                        style={{ fontFamily: cssFontFamily(item.fontFamily) }}
+                        onChange={(event) => change(item.id, { fontFamily: event.target.value || undefined })}
+                      >
+                        <option value="">{t('board.defaultFont')}</option>
+                        {(systemFonts.length > 0 ? systemFonts : item.fontFamily ? [item.fontFamily] : []).map((family) => (
+                          <option key={family} value={family} style={{ fontFamily: cssFontFamily(family) }}>
+                            {family}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   )}
                   {item.kind === 'image' && (

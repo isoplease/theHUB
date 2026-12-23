@@ -16,6 +16,19 @@ export const MAX_BOARD_ITEMS = 400;
 export const MAX_BOARD_LINKS = 600;
 export const MAX_CAPTION_LENGTH = 120;
 export const LINK_COLORS = ['#dc2626', '#2563eb', '#16a34a', '#111827'] as const;
+export const MIN_FONT_PT = 6;
+export const MAX_FONT_PT = 60;
+export const DEFAULT_FONT_PT = 14;
+const FONT_FAMILY_PATTERN = /^[\p{L}\p{N} ._&'+-]{1,100}$/u;
+
+export function isSafeFontFamily(value: unknown): value is string {
+  return typeof value === 'string' && FONT_FAMILY_PATTERN.test(value);
+}
+
+export function clampFontSize(value: number): number {
+  return Math.round(clamp(value, MIN_FONT_PT, MAX_FONT_PT));
+}
+
 export const TEXT_COLORS = ['#1f2937', '#b91c1c', '#1d4ed8', '#15803d', '#ffffff'] as const;
 export type BoardLinkStyle = 'string' | 'arrow';
 export const MAX_BOARD_TEXT_LENGTH = 10_000;
@@ -34,6 +47,9 @@ export interface BoardItem {
   readonly color?: string;
   /** Text colour for text boxes and sticky notes. */
   readonly textColor?: string;
+  /** Font size in points (6–60) and an installed font family for text boxes and sticky notes. */
+  readonly fontSize?: number;
+  readonly fontFamily?: string;
   readonly imageId?: string;
   readonly naturalWidth?: number;
   readonly naturalHeight?: number;
@@ -113,6 +129,8 @@ export function sanitizeBoardState(value: unknown): BoardState {
         locked: item.locked === true,
         ...(kind !== 'image' ? { text: typeof item.text === 'string' ? item.text.slice(0, MAX_BOARD_TEXT_LENGTH) : '' } : {}),
         ...(kind !== 'image' && typeof item.textColor === 'string' && COLOR_PATTERN.test(item.textColor) ? { textColor: item.textColor } : {}),
+        ...(kind !== 'image' && typeof item.fontSize === 'number' && Number.isFinite(item.fontSize) ? { fontSize: clampFontSize(item.fontSize) } : {}),
+        ...(kind !== 'image' && isSafeFontFamily(item.fontFamily) ? { fontFamily: item.fontFamily } : {}),
         ...(kind === 'sticky' ? { color: typeof item.color === 'string' && COLOR_PATTERN.test(item.color) ? item.color : STICKY_COLORS[0] } : {}),
         ...(kind === 'image'
           ? {
