@@ -31,6 +31,7 @@ import {
   STICKY_COLORS,
   TEXT_COLORS,
   clampFontSize,
+  clampView,
   DEFAULT_FONT_PT,
   MAX_FONT_PT,
   MIN_FONT_PT,
@@ -249,7 +250,13 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
       setMenu(null);
       const rect = viewport.getBoundingClientRect();
       const factor = Math.exp(-event.deltaY * 0.0015);
-      setView((current) => zoomAt(current, event.clientX - rect.left, event.clientY - rect.top, current.zoom * factor));
+      const size = boardRef.current?.size ?? 'L';
+      setView((current) => clampView(
+        zoomAt(current, event.clientX - rect.left, event.clientY - rect.top, current.zoom * factor),
+        size,
+        viewport.clientWidth,
+        viewport.clientHeight,
+      ));
     };
     viewport.addEventListener('wheel', handleWheel, { passive: false });
     return () => viewport.removeEventListener('wheel', handleWheel);
@@ -484,7 +491,10 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
     if (gesture.kind === 'pan') {
       if (!gesture.moved && Math.hypot(dx, dy) < 4) return;
       gesture.moved = true;
-      setView({ ...gesture.view, x: gesture.view.x + dx, y: gesture.view.y + dy });
+      const viewport = viewportRef.current;
+      const next = { ...gesture.view, x: gesture.view.x + dx, y: gesture.view.y + dy };
+      // The board stays on screen: it can only be pulled a little past the edges.
+      setView(viewport ? clampView(next, state.size, viewport.clientWidth, viewport.clientHeight) : next);
       return;
     }
     const item = state.items.find((entry) => entry.id === gesture.id);

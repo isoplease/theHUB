@@ -297,3 +297,30 @@ export function fitView(size: BoardSize, viewportWidth: number, viewportHeight: 
   const zoom = clamp(Math.min((viewportWidth - margin * 2) / board.width, (viewportHeight - margin * 2) / board.height), 0.1, 4);
   return { zoom, x: (viewportWidth - board.width * zoom) / 2, y: (viewportHeight - board.height * zoom) / 2 };
 }
+
+/** How far (in screen pixels) the board may be pulled past the edge of the view. */
+export const VIEW_EDGE_SLACK = 48;
+
+/**
+ * Keeps the board on screen while panning and zooming: its edges can go at most a little
+ * past the view edges, so it never disappears. Also keeps the zoom from shrinking the board
+ * to far below "whole board fits".
+ */
+export function clampView(
+  view: { x: number; y: number; zoom: number },
+  size: BoardSize,
+  viewportWidth: number,
+  viewportHeight: number,
+): { x: number; y: number; zoom: number } {
+  if (viewportWidth <= 0 || viewportHeight <= 0) return view;
+  const board = BOARD_DIMENSIONS[size];
+  const minZoom = Math.max(0.05, fitView(size, viewportWidth, viewportHeight).zoom * 0.6);
+  const zoom = clamp(view.zoom, minZoom, 4);
+  const axis = (position: number, boardLength: number, viewportLength: number) => {
+    const scaled = boardLength * zoom;
+    const low = Math.min(0, viewportLength - scaled) - VIEW_EDGE_SLACK;
+    const high = Math.max(0, viewportLength - scaled) + VIEW_EDGE_SLACK;
+    return clamp(position, low, high);
+  };
+  return { zoom, x: axis(view.x, board.width, viewportWidth), y: axis(view.y, board.height, viewportHeight) };
+}

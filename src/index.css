@@ -528,8 +528,9 @@ html:hover::-webkit-scrollbar-thumb {
 }
 
 .board-whiteboard {
-  background-color: #f8fafc;
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.9) 0%, rgba(226, 232, 240, 0.55) 55%, rgba(255, 255, 255, 0.8) 100%);
+  /* Soft grey-white instead of pure white, so it does not glare at night. */
+  background-color: #d9dde3;
+  background-image: linear-gradient(160deg, rgba(236, 239, 243, 0.55) 0%, rgba(200, 206, 215, 0.4) 55%, rgba(230, 233, 238, 0.5) 100%);
   box-shadow:
     inset 0 0 0 14px #cbd5e1,
     inset 0 0 0 16px #94a3b8,
