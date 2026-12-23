@@ -7,6 +7,7 @@ import { subscribeToSharedLinks, updateSharedLinks } from '../services/firebaseS
 import {
   addLinkGroup,
   addLinkToGroup,
+  moveLinkGroup,
   MAX_LINK_GROUP_NAME_LENGTH,
   MAX_LINK_TITLE_LENGTH,
   MAX_LINK_URL_LENGTH,
@@ -173,7 +174,7 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
           <p className="text-xs text-info">{t('links.loading')}</p>
         ) : groups.length === 0 ? (
           <p className="text-xs text-info">{t('links.empty')}</p>
-        ) : groups.map((group) => (
+        ) : groups.map((group, groupIndex) => (
           <section
             key={group.id}
             className="flex shrink-0 flex-col gap-1 rounded-lg border border-theme-border bg-panel p-2"
@@ -208,6 +209,25 @@ export default function SharedLinksBoard({ user, onClose }: SharedLinksBoardProp
               )}
               <span className="shrink-0 rounded-full bg-theme-accent-bg px-1.5 text-[10px] text-info">{group.links.length}</span>
               <span className="flex-1" />
+              {groups.length > 1 && (
+                <div className="flex shrink-0 items-center" role="group" aria-label={t('links.reorder')}>
+                  {([-1, 1] as const).map((direction) => (
+                    <button
+                      key={direction}
+                      type="button"
+                      className="grid size-5 cursor-pointer place-items-center rounded text-info transition-colors hover:bg-theme-accent-bg hover:text-heading disabled:cursor-default disabled:opacity-25 disabled:hover:bg-transparent"
+                      aria-label={t(direction === -1 ? 'links.moveUp' : 'links.moveDown', { name: group.name })}
+                      title={t(direction === -1 ? 'links.moveUp' : 'links.moveDown', { name: group.name })}
+                      disabled={busy || (direction === -1 ? groupIndex === 0 : groupIndex === groups.length - 1)}
+                      onClick={() => void runChange((current) => moveLinkGroup(current, group.id, direction))}
+                    >
+                      <svg viewBox="0 0 12 12" className="size-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d={direction === -1 ? 'M3 7.5 6 4.5l3 3' : 'M3 4.5 6 7.5l3-3'} />
+                      </svg>
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] text-info transition-colors hover:bg-theme-accent-bg hover:text-heading"
