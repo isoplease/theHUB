@@ -75,9 +75,11 @@ export interface BoardState {
   readonly surface: BoardSurface;
   readonly items: readonly BoardItem[];
   readonly links: readonly BoardLink[];
+  /** Show the board hanging in a room (wall + floor) instead of on a plain background. */
+  readonly room: boolean;
 }
 
-export const EMPTY_BOARD: BoardState = { version: 1, size: 'L', surface: 'cork', items: [], links: [] };
+export const EMPTY_BOARD: BoardState = { version: 1, size: 'L', surface: 'cork', items: [], links: [], room: true };
 
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
@@ -168,7 +170,7 @@ export function sanitizeBoardState(value: unknown): BoardState {
       });
     }
   }
-  return { version: 1, size, surface, items, links };
+  return { version: 1, size, surface, items, links, room: raw.room !== false };
 }
 
 export function topZ(items: readonly BoardItem[]): number {
@@ -311,16 +313,28 @@ export function clampView(
   size: BoardSize,
   viewportWidth: number,
   viewportHeight: number,
+  room = false,
 ): { x: number; y: number; zoom: number } {
   if (viewportWidth <= 0 || viewportHeight <= 0) return view;
   const board = BOARD_DIMENSIONS[size];
   const minZoom = Math.max(0.05, fitView(size, viewportWidth, viewportHeight).zoom * 0.6);
   const zoom = clamp(view.zoom, minZoom, 4);
-  const axis = (position: number, boardLength: number, viewportLength: number) => {
+  // In the room there is wall around the board and a floor under it, so it may move further
+  // (sideways, and up far enough to look at the floor) — but never out of sight.
+  const side = room ? Math.max(VIEW_EDGE_SLACK, viewportWidth * 0.25) : VIEW_EDGE_SLACK;
+  const below = room ? Math.max(VIEW_EDGE_SLACK, board.height * ROOM_FLOOR_GAP * zoom + viewportHeight * 0.3) : VIEW_EDGE_SLACK;
+  const axis = (position: number, boardLength: number, viewportLength: number, lowSlack: number, highSlack: number) => {
     const scaled = boardLength * zoom;
-    const low = Math.min(0, viewportLength - scaled) - VIEW_EDGE_SLACK;
-    const high = Math.max(0, viewportLength - scaled) + VIEW_EDGE_SLACK;
+    const low = Math.min(0, viewportLength - scaled) - lowSlack;
+    const high = Math.max(0, viewportLength - scaled) + highSlack;
     return clamp(position, low, high);
   };
-  return { zoom, x: axis(view.x, board.width, viewportWidth), y: axis(view.y, board.height, viewportHeight) };
+  return {
+    zoom,
+    x: axis(view.x, board.width, viewportWidth, side, side),
+    y: axis(view.y, board.height, viewportHeight, below, VIEW_EDGE_SLACK),
+  };
 }
+
+/** Gap between the bottom of the board and the floor, as a share of the board height. */
+export const ROOM_FLOOR_GAP = 0.2;
