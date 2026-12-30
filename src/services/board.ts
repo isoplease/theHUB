@@ -75,11 +75,11 @@ export interface BoardState {
   readonly surface: BoardSurface;
   readonly items: readonly BoardItem[];
   readonly links: readonly BoardLink[];
-  /** Show the board hanging in a room (wall + floor) instead of on a plain background. */
+  /** Show the board hanging in a room (wall + floor) instead of on a plain background (off by default). */
   readonly room: boolean;
 }
 
-export const EMPTY_BOARD: BoardState = { version: 1, size: 'L', surface: 'cork', items: [], links: [], room: true };
+export const EMPTY_BOARD: BoardState = { version: 1, size: 'L', surface: 'cork', items: [], links: [], room: false };
 
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
@@ -170,7 +170,7 @@ export function sanitizeBoardState(value: unknown): BoardState {
       });
     }
   }
-  return { version: 1, size, surface, items, links, room: raw.room !== false };
+  return { version: 1, size, surface, items, links, room: raw.room === true };
 }
 
 export function topZ(items: readonly BoardItem[]): number {

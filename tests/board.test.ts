@@ -130,6 +130,6 @@ test('in the room the board may move further, but stays in sight', async () => {
   const room = clampView({ x: 0, y: -2000, zoom: 0.4 }, 'S', 800, 500, true);
   assert.ok(room.y < plain.y);
   assert.ok(room.y + 1000 * 0.4 > 0); // part of the board is still on screen
-  assert.equal(sanitizeBoardState({}).room, true);
-  assert.equal(sanitizeBoardState({ room: false }).room, false);
+  assert.equal(sanitizeBoardState({}).room, false);
+  assert.equal(sanitizeBoardState({ room: true }).room, true);
 });
