@@ -2,8 +2,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLanguage } from '../i18n';
+import { NumberField } from './NumberField';
 import { RainbowColorButton } from './RainbowColorButton';
 import { cssFontFamily, loadSystemFonts } from '../services/systemFonts';
+import { BoardRoom } from './BoardRoom';
 import corkLarge from '../assets/board/cork-l.webp';
 import corkSmall from '../assets/board/cork-s.webp';
 import corkExtraLarge from '../assets/board/cork-xl.webp';
@@ -95,60 +97,6 @@ function readImageSize(blob: Blob): Promise<{ width: number; height: number }> {
 }
 
 /**
- * Font size field: typing is kept as a draft and only applied when it is a size within
- * 6–60 pt (so typing "25" no longer jumps through 6 or 60); Enter or leaving the field
- * applies the closest allowed size.
- */
-function FontSizeInput({ value, label, onCommit }: { value: number; label: string; onCommit: (size: number) => void }) {
-  const [draft, setDraft] = useState(String(value));
-  const focusedRef = useRef(false);
-  // Follow changes made with the - / + buttons, but never while the user is typing.
-  useEffect(() => {
-    if (!focusedRef.current) setDraft(String(value));
-  }, [value]);
-  const commitDraft = () => {
-    const parsed = Number(draft);
-    if (draft.trim() === '' || !Number.isFinite(parsed)) {
-      setDraft(String(value));
-      return;
-    }
-    const size = clampFontSize(parsed);
-    setDraft(String(size));
-    if (size !== value) onCommit(size);
-  };
-  return (
-    <input
-      type="text"
-      inputMode="numeric"
-      value={draft}
-      aria-label={label}
-      title={`${MIN_FONT_PT}–${MAX_FONT_PT} pt`}
-      className="h-6 w-12 rounded border border-theme-border bg-panel px-1 text-center text-xs text-heading outline-none focus:border-theme-accent"
-      onChange={(event) => {
-        const next = event.target.value.replace(/[^0-9]/g, '').slice(0, 2);
-        setDraft(next);
-        const parsed = Number(next);
-        if (next !== '' && parsed >= MIN_FONT_PT && parsed <= MAX_FONT_PT) onCommit(parsed);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          commitDraft();
-        }
-      }}
-      onFocus={(event) => {
-        focusedRef.current = true;
-        event.currentTarget.select();
-      }}
-      onBlur={() => {
-        focusedRef.current = false;
-        commitDraft();
-      }}
-    />
-  );
-}
-
-/**
  * Right-click menu drawn on top of the whole window (not inside the board area), so it is
  * never cut off or squeezed. It opens at the cursor and moves back in if it would leave
  * the window; a click anywhere outside closes it.
@@ -219,6 +167,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [systemFonts, setSystemFonts] = useState<string[]>([]);
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const imagePointRef = useRef<{ x: number; y: number } | null>(null);
 
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -329,6 +278,16 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
     };
   }, [menu, systemFonts.length]);
 
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return undefined;
+    const update = () => setViewportSize({ width: viewport.clientWidth, height: viewport.clientHeight });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [boardLoaded]);
+
   // ---- view: fit once, wheel zoom only while the mouse is over the board ----
   const fitToViewport = useCallback(() => {
     const viewport = viewportRef.current;
@@ -359,6 +318,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
         size,
         viewport.clientWidth,
         viewport.clientHeight,
+        boardRef.current?.room ?? false,
       ));
     };
     viewport.addEventListener('wheel', handleWheel, { passive: false });
@@ -597,7 +557,7 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
       const viewport = viewportRef.current;
       const next = { ...gesture.view, x: gesture.view.x + dx, y: gesture.view.y + dy };
       // The board stays on screen: it can only be pulled a little past the edges.
-      setView(viewport ? clampView(next, state.size, viewport.clientWidth, viewport.clientHeight) : next);
+      setView(viewport ? clampView(next, state.size, viewport.clientWidth, viewport.clientHeight, state.room) : next);
       return;
     }
     const item = state.items.find((entry) => entry.id === gesture.id);
@@ -722,6 +682,15 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
           hoverRef.current = false;
         }}
       >
+        {board.room && (
+          <BoardRoom
+            view={view}
+            boardWidth={dimensions.width}
+            boardHeight={dimensions.height}
+            viewportWidth={viewportSize.width}
+            viewportHeight={viewportSize.height}
+          />
+        )}
         <div
           data-board-surface="true"
           className={`absolute top-0 left-0 origin-top-left rounded-[18px] ${surfaceClass}`}
@@ -1072,8 +1041,11 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                       >
                         −
                       </button>
-                      <FontSizeInput
+                      <NumberField
                         value={item.fontSize ?? DEFAULT_FONT_PT}
+                        min={MIN_FONT_PT}
+                        max={MAX_FONT_PT}
+                        title={`${MIN_FONT_PT}–${MAX_FONT_PT} pt`}
                         label={t('board.fontSize')}
                         onCommit={(fontSize) => change(item.id, { fontSize })}
                       />
@@ -1204,6 +1176,9 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                     onClick={run(() => commit({ ...board, surface: board.surface === 'cork' ? 'whiteboard' : 'cork' }))}
                   >
                     ◧ {board.surface === 'cork' ? t('board.useWhiteboard') : t('board.useCork')}
+                  </button>
+                  <button type="button" role="menuitem" className={row} onClick={run(() => commit({ ...board, room: !board.room }))}>
+                    ⌂ {board.room ? t('board.roomOff') : t('board.roomOn')}
                   </button>
                   <button type="button" role="menuitem" className={row} onClick={run(fitToViewport)}>
                     ⊡ {t('board.fit')}

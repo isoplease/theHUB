@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { message, open as openDialog } from '@tauri-apps/plugin-dialog';
 import { useLanguage } from '../i18n';
-import { normalizeShortcutUrl, swapSlots } from '../services/shortcuts';
+import {
+  MAX_SHORTCUT_COUNT,
+  normalizeShortcutUrl,
+  SHORTCUT_STORAGE_KEY,
+  shortcutColumns,
+  swapSlots,
+} from '../services/shortcuts';
 
-const SHORTCUT_STORAGE_KEY = 'thehub-path-shortcuts-v1';
-const SHORTCUT_SLOT_COUNT = 10;
 const MAX_PATH_LENGTH = 32_768;
 const MAX_ICON_DATA_URL_LENGTH = 1_500_000;
 const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
@@ -21,8 +25,10 @@ interface PathShortcut {
   iconDataUrl?: string;
 }
 
+// All slots are always kept in memory and storage; the setting only decides how many are shown,
+// so lowering it never deletes a shortcut.
 function emptySlots(): Array<PathShortcut | null> {
-  return Array.from({ length: SHORTCUT_SLOT_COUNT }, () => null);
+  return Array.from({ length: MAX_SHORTCUT_COUNT }, () => null);
 }
 
 function loadShortcuts(): Array<PathShortcut | null> {
@@ -104,6 +110,21 @@ function UrlIcon() {
   );
 }
 
+function saveShortcuts(shortcuts: ReadonlyArray<PathShortcut | null>): void {
+  try {
+    window.localStorage.setItem(SHORTCUT_STORAGE_KEY, JSON.stringify(shortcuts));
+  } catch {
+    // Storage is full: keep the shortcuts themselves; file icons are read again on every start.
+    try {
+      window.localStorage.setItem(SHORTCUT_STORAGE_KEY, JSON.stringify(shortcuts.map((shortcut) => (
+        shortcut ? { ...shortcut, iconDataUrl: undefined } : null
+      ))));
+    } catch (error) {
+      console.error('Shortcuts could not be saved', error);
+    }
+  }
+}
+
 async function readSystemIcon(path: string): Promise<string | undefined> {
   try {
     const icon = await invoke<string | null>('get_shortcut_icon', { path });
@@ -119,9 +140,11 @@ async function readSystemIcon(path: string): Promise<string | undefined> {
 
 interface PathShortcutsProps {
   readonly dragHandle?: ReactNode;
+  /** How many slots are shown (chosen in the settings). */
+  readonly slotCount: number;
 }
 
-export function PathShortcuts({ dragHandle }: PathShortcutsProps) {
+export function PathShortcuts({ dragHandle, slotCount }: PathShortcutsProps) {
   const { t } = useLanguage();
   const [shortcuts, setShortcuts] = useState(loadShortcuts);
   const [selectingSlot, setSelectingSlot] = useState<number | null>(null);
@@ -131,6 +154,26 @@ export function PathShortcuts({ dragHandle }: PathShortcutsProps) {
   const [drag, setDrag] = useState<{ from: number; over: number | null; x: number; y: number } | null>(null);
   const pressRef = useRef<{ index: number; x: number; y: number; active: boolean } | null>(null);
   const suppressClickRef = useRef(false);
+  const gridAreaRef = useRef<HTMLDivElement>(null);
+  const [areaWidth, setAreaWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const area = gridAreaRef.current;
+    if (!area) return undefined;
+    const update = () => setAreaWidth(area.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
+
+  // The width is 0 while the card is hidden; it is measured again when the card is shown.
+  const columns = areaWidth > 0 ? shortcutColumns(slotCount, areaWidth) : Math.min(slotCount, 10);
+  const menuAlignment = (index: number) => {
+    const column = index % columns;
+    const middle = (columns - 1) / 2;
+    return column < middle ? 'left-0' : column > middle ? 'right-0' : 'left-1/2 -translate-x-1/2';
+  };
 
   // Drag a saved shortcut onto another slot to swap them (or move it into an empty slot).
   // Pointer events are used because WebView2 file drag-and-drop handling interferes with HTML5 drag.
@@ -182,7 +225,7 @@ export function PathShortcuts({ dragHandle }: PathShortcutsProps) {
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem(SHORTCUT_STORAGE_KEY, JSON.stringify(shortcuts));
+    saveShortcuts(shortcuts);
   }, [shortcuts]);
 
   useEffect(() => {
@@ -284,9 +327,9 @@ export function PathShortcuts({ dragHandle }: PathShortcutsProps) {
   return (
     <section className="self-start rounded-3xl border border-theme-border bg-card p-4 shadow-[var(--shadow)]" aria-label={t('shortcuts.label')}>
       <div className="flex items-stretch gap-2">
-        <div className="flex min-w-0 flex-1 justify-center">
-        <div className="path-shortcuts-grid min-w-0">
-        {shortcuts.map((shortcut, index) => (
+        <div ref={gridAreaRef} className="flex min-w-0 flex-1 justify-center">
+        <div className="path-shortcuts-grid min-w-0" style={{ gridTemplateColumns: `repeat(${columns}, 2.25rem)` }}>
+        {shortcuts.slice(0, slotCount).map((shortcut, index) => (
         <div key={index} className="group relative" data-shortcut-slot={index}>
           <button
             type="button"
@@ -340,9 +383,7 @@ ${shortcut.path}` : t('shortcuts.add', { slot: index + 1 })}
           )}
 
           {!shortcut && selectingSlot === index && (
-            <div className={`absolute top-11 z-50 flex w-28 flex-col gap-1 rounded-xl border border-theme-border bg-card p-1.5 shadow-[var(--shadow)] ${
-              index % 5 < 2 ? 'left-0' : index % 5 > 2 ? 'right-0' : 'left-1/2 -translate-x-1/2'
-            }`}>
+            <div className={`absolute top-11 z-50 flex w-28 flex-col gap-1 rounded-xl border border-theme-border bg-card p-1.5 shadow-[var(--shadow)] ${menuAlignment(index)}`}>
               <button
                 type="button"
                 className="cursor-pointer rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-heading hover:bg-theme-accent-bg"
@@ -369,9 +410,7 @@ ${shortcut.path}` : t('shortcuts.add', { slot: index + 1 })}
 
           {!shortcut && urlSlot === index && (
             <form
-              className={`absolute top-11 z-50 w-60 rounded-xl border border-theme-border bg-card p-2 shadow-[var(--shadow)] ${
-                index % 5 < 2 ? 'left-0' : index % 5 > 2 ? 'right-0' : 'left-1/2 -translate-x-1/2'
-              }`}
+              className={`absolute top-11 z-50 w-60 rounded-xl border border-theme-border bg-card p-2 shadow-[var(--shadow)] ${menuAlignment(index)}`}
               onSubmit={(event) => {
                 event.preventDefault();
                 addUrl(index);

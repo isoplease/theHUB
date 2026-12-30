@@ -279,9 +279,9 @@
 .timer-confetti span:nth-child(28) { --confetti-x: 48px; --confetti-y: -136px; --confetti-rotation: -420deg; --confetti-color: #f472b6; --confetti-delay: 75ms; }
 .path-shortcuts-grid {
   display: grid;
-  grid-template-columns: repeat(10, 2.25rem);
+  /* The number of columns is set by PathShortcuts from the slot count and the card width. */
   justify-content: center;
-  gap: 0.25rem;
+  gap: 0.4rem 0.25rem;
 }
 
 @keyframes quick-note-highlight-caret-blink {
@@ -325,12 +325,6 @@
   animation-play-state: paused;
 }
 
-@media (max-width: 540px) {
-  .path-shortcuts-grid {
-    grid-template-columns: repeat(5, 2.25rem);
-    row-gap: 0.4rem;
-  }
-}
 /* Header "upcoming date": a soft light sweep across the event name. */
 .upcoming-date-name {
   background-image: linear-gradient(

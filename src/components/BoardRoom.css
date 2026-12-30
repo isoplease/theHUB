@@ -1,0 +1,61 @@
+/* Room behind the Mind Palace board (see BoardRoom.tsx). */
+.board-room {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #16181d;
+}
+
+.board-room-wall {
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat;
+  background-color: #23262c;
+}
+
+.board-room-floor {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  background: #2a2622;
+}
+
+.board-room-floor-plane {
+  position: absolute;
+  top: 0;
+  background-repeat: no-repeat, repeat;
+  transform-origin: top center;
+  filter: brightness(0.92) saturate(0.85);
+}
+
+.board-room-baseboard {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: linear-gradient(#2b2e35, #1a1c21);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.board-room-shadow {
+  position: absolute;
+  border-radius: 18px;
+}
+
+.board-room-light {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 55% 75% at 0% 35%, rgba(214, 226, 240, 0.16), transparent 70%),
+    radial-gradient(ellipse at center, transparent 45%, rgba(6, 8, 12, 0.6) 100%);
+}
+
+/* Darker where the floor meets the wall, lighter towards the viewer. */
+.board-room-floor::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.15) 22%, transparent 55%);
+  content: '';
+}

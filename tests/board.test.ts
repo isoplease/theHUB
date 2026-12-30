@@ -123,3 +123,13 @@ test('the view keeps the board on screen', async () => {
   // Zoom cannot shrink the board to a dot.
   assert.ok(clampView({ x: 0, y: 0, zoom: 0.01 }, 'XL', 800, 500).zoom > 0.05);
 });
+
+test('in the room the board may move further, but stays in sight', async () => {
+  const { clampView } = await import('../src/services/board.ts');
+  const plain = clampView({ x: 0, y: -2000, zoom: 0.4 }, 'S', 800, 500);
+  const room = clampView({ x: 0, y: -2000, zoom: 0.4 }, 'S', 800, 500, true);
+  assert.ok(room.y < plain.y);
+  assert.ok(room.y + 1000 * 0.4 > 0); // part of the board is still on screen
+  assert.equal(sanitizeBoardState({}).room, false);
+  assert.equal(sanitizeBoardState({ room: true }).room, true);
+});
