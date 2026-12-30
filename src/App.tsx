@@ -32,6 +32,7 @@ import { SharedAccountStatus } from './components/SharedAccountStatus';
 import { DateTracker } from './components/DateTracker';
 import { FloatingMediaControls, MediaControls } from './components/MediaControls';
 import { PathShortcuts } from './components/PathShortcuts';
+import { parseShortcutCount, SHORTCUT_COUNT_KEY } from './services/shortcuts';
 import { QUICK_NOTE_CAPTURE_EVENT, QuickNote } from './components/QuickNote';
 import { ScreenshotTool } from './components/ScreenshotTool';
 import { TimeTools } from './components/TimeTools';
@@ -209,6 +210,13 @@ function App() {
   const [workspaceLabelColor, setWorkspaceLabelColor] = useState(
     () => window.localStorage.getItem(WORKSPACE_LABEL_COLOR_KEY) ?? '#0e1a45',
   );
+  const [shortcutCount, setShortcutCount] = useState(() => parseShortcutCount(
+    window.localStorage.getItem(SHORTCUT_COUNT_KEY),
+  ));
+  const changeShortcutCount = (count: number) => {
+    setShortcutCount(count);
+    window.localStorage.setItem(SHORTCUT_COUNT_KEY, String(count));
+  };
   const [cardVisibility, setCardVisibility] = useState(() => parseCardVisibility(
     window.localStorage.getItem(CARD_VISIBILITY_KEY),
     window.localStorage.getItem(MEDIA_CONTROLS_ENABLED_KEY),
@@ -651,6 +659,8 @@ function App() {
               <RefreshIcon />
             </button>
             <AppearanceSettings
+              shortcutCount={shortcutCount}
+              onShortcutCountChange={changeShortcutCount}
               theme={theme}
               workspaceLabel={workspaceLabel}
               workspaceLabelColor={workspaceLabelColor}
@@ -690,7 +700,7 @@ function App() {
                 onRemove={() => setCardVisibility((current) => ({ ...current, [cardId]: false }))}
               >
                 {(dragHandle) => {
-                  if (cardId === 'shortcuts') return <PathShortcuts dragHandle={dragHandle} />;
+                  if (cardId === 'shortcuts') return <PathShortcuts dragHandle={dragHandle} slotCount={shortcutCount} />;
                   if (cardId === 'media') return mediaControlsEnabled ? <MediaControls dragHandle={dragHandle} controller={mediaController} /> : null;
                   if (cardId === 'tasks') {
                     return (

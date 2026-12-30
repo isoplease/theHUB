@@ -8,7 +8,7 @@ theHUB is a native Windows desktop workspace built with Tauri, React, TypeScript
 - Rich Quick Notes with highlighting, text colors, lists, line privacy controls, adjustable height, automatic saving, recovery backups, and TXT/PDF/HTML export
 - Standard and scientific calculator modes with persistent calculation history
 - Stopwatch and 24-hour timer in a shared card
-- Ten persistent file, folder, and website URL shortcuts with native Windows icons
+- Persistent file, folder, and website URL shortcuts with native Windows icons (10 slots by default, 3 to 25 in the settings)
 - Contacts card with structured exports, a date tracker, and a screenshot tool
 - One Google account (connected under the clock) syncs the shared areas across your PCs: Quick Note V, its shared link board (links grouped into named columns, opened in the default browser with one click) and the "Ortak" tabs of the Date Tracker and Calendar cards
 - Quick Note V also has a **Mind Palace** board: a cork board or whiteboard (S / L / XL) for text, sticky notes and pasted images, with red-string and arrow links, step numbers, photo frames, wheel zoom, drag to pan, locking and a large 1300×650 window. It is stored only on the current PC (IndexedDB), images in their original quality.

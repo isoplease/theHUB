@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'react-qr-code';
 import type { ThemeMode } from '../types/app';
 import { useLanguage } from '../i18n';
+import { NumberField } from './NumberField';
+import {
+  countHiddenShortcuts,
+  MAX_SHORTCUT_COUNT,
+  MIN_SHORTCUT_COUNT,
+  SHORTCUT_STORAGE_KEY,
+} from '../services/shortcuts';
 import { DEFAULT_CARD_ORDER, cardTitleKey, type CardId, type CardVisibility } from '../services/cards';
 
 const STORAGE_KEY = 'dashboard-custom-colors-v1';
@@ -35,6 +42,8 @@ interface AppearanceSettingsProps {
   readonly onMonitorChange: (index: number) => void;
   readonly cardVisibility: CardVisibility;
   readonly onCardVisibilityChange: (card: CardId, visible: boolean) => void;
+  readonly shortcutCount: number;
+  readonly onShortcutCountChange: (count: number) => void;
 }
 
 function backgroundWithTransparency(color: string, transparency = 0): string {
@@ -106,8 +115,11 @@ export function AppearanceSettings({
   onMonitorChange,
   cardVisibility,
   onCardVisibilityChange,
+  shortcutCount,
+  onShortcutCountChange,
 }: AppearanceSettingsProps) {
   const { language, setLanguage, t } = useLanguage();
+  const hiddenShortcuts = countHiddenShortcuts(window.localStorage.getItem(SHORTCUT_STORAGE_KEY), shortcutCount);
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -290,6 +302,43 @@ export function AppearanceSettings({
                   />
                 </label>
               ))}
+            </div>
+            <div className="mt-3 border-t border-theme-border pt-3">
+              <div className="flex items-center justify-between gap-2 text-sm text-heading">
+                <span>{t('settings.shortcutCount')}</span>
+                <div className="flex shrink-0 items-center gap-1" role="group" aria-label={t('settings.shortcutCount')}>
+                  <button
+                    type="button"
+                    className="grid size-6 cursor-pointer place-items-center rounded border border-theme-border hover:bg-theme-accent-bg disabled:cursor-default disabled:opacity-40"
+                    aria-label={t('settings.shortcutCountLess')}
+                    disabled={shortcutCount <= MIN_SHORTCUT_COUNT}
+                    onClick={() => onShortcutCountChange(shortcutCount - 1)}
+                  >
+                    −
+                  </button>
+                  <NumberField
+                    value={shortcutCount}
+                    min={MIN_SHORTCUT_COUNT}
+                    max={MAX_SHORTCUT_COUNT}
+                    label={t('settings.shortcutCount')}
+                    onCommit={onShortcutCountChange}
+                  />
+                  <button
+                    type="button"
+                    className="grid size-6 cursor-pointer place-items-center rounded border border-theme-border hover:bg-theme-accent-bg disabled:cursor-default disabled:opacity-40"
+                    aria-label={t('settings.shortcutCountMore')}
+                    disabled={shortcutCount >= MAX_SHORTCUT_COUNT}
+                    onClick={() => onShortcutCountChange(shortcutCount + 1)}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <p className="mt-1.5 text-xs leading-5 text-info">
+                {hiddenShortcuts > 0
+                  ? t('settings.shortcutCountHidden', { count: hiddenShortcuts })
+                  : t('settings.shortcutCountHelp', { min: MIN_SHORTCUT_COUNT, max: MAX_SHORTCUT_COUNT })}
+              </p>
             </div>
           </fieldset>
           <label className="mb-2.5 block text-sm text-heading">

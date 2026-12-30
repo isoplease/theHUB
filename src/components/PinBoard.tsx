@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLanguage } from '../i18n';
+import { NumberField } from './NumberField';
 import { RainbowColorButton } from './RainbowColorButton';
 import { cssFontFamily, loadSystemFonts } from '../services/systemFonts';
 import { BoardRoom } from './BoardRoom';
@@ -93,60 +94,6 @@ function readImageSize(blob: Blob): Promise<{ width: number; height: number }> {
     };
     image.src = url;
   });
-}
-
-/**
- * Font size field: typing is kept as a draft and only applied when it is a size within
- * 6–60 pt (so typing "25" no longer jumps through 6 or 60); Enter or leaving the field
- * applies the closest allowed size.
- */
-function FontSizeInput({ value, label, onCommit }: { value: number; label: string; onCommit: (size: number) => void }) {
-  const [draft, setDraft] = useState(String(value));
-  const focusedRef = useRef(false);
-  // Follow changes made with the - / + buttons, but never while the user is typing.
-  useEffect(() => {
-    if (!focusedRef.current) setDraft(String(value));
-  }, [value]);
-  const commitDraft = () => {
-    const parsed = Number(draft);
-    if (draft.trim() === '' || !Number.isFinite(parsed)) {
-      setDraft(String(value));
-      return;
-    }
-    const size = clampFontSize(parsed);
-    setDraft(String(size));
-    if (size !== value) onCommit(size);
-  };
-  return (
-    <input
-      type="text"
-      inputMode="numeric"
-      value={draft}
-      aria-label={label}
-      title={`${MIN_FONT_PT}–${MAX_FONT_PT} pt`}
-      className="h-6 w-12 rounded border border-theme-border bg-panel px-1 text-center text-xs text-heading outline-none focus:border-theme-accent"
-      onChange={(event) => {
-        const next = event.target.value.replace(/[^0-9]/g, '').slice(0, 2);
-        setDraft(next);
-        const parsed = Number(next);
-        if (next !== '' && parsed >= MIN_FONT_PT && parsed <= MAX_FONT_PT) onCommit(parsed);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          commitDraft();
-        }
-      }}
-      onFocus={(event) => {
-        focusedRef.current = true;
-        event.currentTarget.select();
-      }}
-      onBlur={() => {
-        focusedRef.current = false;
-        commitDraft();
-      }}
-    />
-  );
 }
 
 /**
@@ -1094,8 +1041,11 @@ export function PinBoard({ variant, onClose }: PinBoardProps) {
                       >
                         −
                       </button>
-                      <FontSizeInput
+                      <NumberField
                         value={item.fontSize ?? DEFAULT_FONT_PT}
+                        min={MIN_FONT_PT}
+                        max={MAX_FONT_PT}
+                        title={`${MIN_FONT_PT}–${MAX_FONT_PT} pt`}
                         label={t('board.fontSize')}
                         onCommit={(fontSize) => change(item.id, { fontSize })}
                       />
