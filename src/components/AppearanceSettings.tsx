@@ -187,7 +187,10 @@ export function AppearanceSettings({
       </button>
       {isOpen && (
         <div className="absolute top-[calc(100%+10px)] right-0 z-10 max-h-[calc(100vh-90px)] w-[240px] overflow-y-auto rounded-2xl border border-theme-border bg-card p-3.5 shadow-[var(--shadow)]">
-          <h2 className="mb-3 text-sm font-bold text-heading">{t('settings.title')}</h2>
+          <div className="mb-3 flex items-baseline gap-2">
+            <h2 className="text-sm font-bold text-heading">{t('settings.title')}</h2>
+            <span className="text-xs font-semibold text-info">{t('settings.version')} {__APP_VERSION__}</span>
+          </div>
           <label className="mb-3 block text-sm text-heading">
             <span className="mb-1.5 block">{t('settings.layout')}</span>
             <select
@@ -370,9 +373,6 @@ export function AppearanceSettings({
           </button>
           <section className="mt-4 border-t border-theme-border pt-3" aria-labelledby="about-heading">
             <h3 id="about-heading" className="text-sm font-bold text-heading">{t('settings.about')}</h3>
-            <p className="mt-1 text-xs font-semibold text-heading">
-              {t('settings.version')} {__APP_VERSION__}
-            </p>
             <p className="mt-2 text-xs leading-5 text-info">
               {t('settings.aboutText')}
             </p>
