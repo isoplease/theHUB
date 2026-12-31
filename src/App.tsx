@@ -375,22 +375,6 @@ function App() {
   }, []);
 
   useEffect(() => {
-    // Görev çubuğu modunda diğer tüm ekranların görev çubuğuna da şerit konur.
-    if (!isTauri()) return;
-    void invoke('sync_strips', { enabled: taskbarMode, mainMonitor: monitorIndex }).catch((error) => console.error(error));
-  }, [taskbarMode, monitorIndex]);
-
-  useEffect(() => {
-    if (!isTauri()) return undefined;
-    const stops = [
-      listen('strip-switch-layout', () => setLayoutMode('side')),
-    ];
-    return () => {
-      stops.forEach((stop) => void stop.then((dispose) => dispose()));
-    };
-  }, []);
-
-  useEffect(() => {
     // Yerleşim, ekran ya da boyut değişince açık gadget penceresi kapanır.
     setDockTab(null);
     if (isTauri()) void invoke('close_panel').catch(() => undefined);

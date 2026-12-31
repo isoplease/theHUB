@@ -7,8 +7,6 @@ import { LanguageProvider } from './i18n.tsx'
 const App = lazy(() => import('./App.tsx'))
 const PanelView = lazy(() => import('./components/PanelView.tsx').then((m) => ({ default: m.PanelView })))
 const JoystickView = lazy(() => import('./components/JoystickView.tsx').then((m) => ({ default: m.JoystickView })))
-const StripView = lazy(() => import('./components/StripView.tsx').then((m) => ({ default: m.StripView })))
-
 const BoardView = lazy(() => import('./components/BoardView.tsx').then((m) => ({ default: m.BoardView })))
 const GrabView = lazy(() => import('./components/GrabView.tsx').then((m) => ({ default: m.GrabView })))
 
@@ -18,7 +16,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <LanguageProvider>
       <Suspense fallback={null}>
-        {view === 'panel' ? <PanelView /> : view === 'joystick' ? <JoystickView /> : view === 'strip' ? <StripView /> : view === 'grab' ? <GrabView /> : view === 'board' ? <BoardView /> : <App />}
+        {view === 'panel' ? <PanelView /> : view === 'joystick' ? <JoystickView /> : view === 'grab' ? <GrabView /> : view === 'board' ? <BoardView /> : <App />}
       </Suspense>
     </LanguageProvider>
   </StrictMode>,
