@@ -4,12 +4,13 @@
 //! with its own dock. With its "theHUB on the dock" setting on, it keeps room
 //! at the dock's end for our strip:
 //!
-//! 1. We write how wide the strip wants to be (DIP) to `hub.json` and post
+//! 1. We write how wide the strip wants to be (DIP) and a point on the screen
+//!    it is on (physical px; only that dock keeps room) to `hub.json` and post
 //!    `PixelPerch.theHUB` to every `PixelPerchBar` window.
 //! 2. PixelPerch keeps that room after its clock and writes where it is
 //!    (physical px, one entry per dock, and whether the dock is out) to
 //!    `slot.json`.
-//! 3. The strip loop in `main.rs` reads `slot.json` and puts each strip there.
+//! 3. The strip loop in `main.rs` reads `slot.json` and puts the strip there.
 //!
 //! Both files are in `%LOCALAPPDATA%\PixelPerch-theHUB`. Each side writes its
 //! process id, so a side that crashed is ignored by the other.
@@ -98,24 +99,31 @@ pub fn slots() -> Vec<Slot> {
     if alive { slots } else { Vec::new() }
 }
 
-/// The width last asked for, so the file is written only when it changes.
-static ASKED: Mutex<Option<u32>> = Mutex::new(None);
+/// What was last asked for, so the file is written only when it changes.
+static ASKED: Mutex<Option<String>> = Mutex::new(None);
 
-/// Asks PixelPerch for `width` DIP at its dock's end; 0 gives the room back.
+/// `hub.json`'s text. Without `at` every dock keeps room.
+fn request_text(pid: u32, width: u32, at: Option<(i32, i32)>) -> String {
+    let at = at.map(|(x, y)| format!(",\"at\":[{x},{y}]")).unwrap_or_default();
+    format!("{{\"pid\":{pid},\"width\":{width}{at}}}")
+}
+
+/// Asks PixelPerch for `width` DIP at the end of its dock on the screen the
+/// point `at` is on; 0 gives the room back.
 /// Harmless when PixelPerch doesn't run: it reads the file when it starts.
-pub fn ask(width: u32) {
+pub fn ask(width: u32, at: Option<(i32, i32)>) {
     let Ok(mut asked) = ASKED.lock() else { return };
-    if *asked == Some(width) {
+    let text = request_text(std::process::id(), width, at);
+    if asked.as_deref() == Some(text.as_str()) {
         return;
     }
     let Some(dir) = folder() else { return };
-    let text = format!("{{\"pid\":{},\"width\":{width}}}", std::process::id());
     let tmp = dir.join("hub.json.tmp");
     let written = std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::write(&tmp, text))
+        .and_then(|_| std::fs::write(&tmp, &text))
         .and_then(|_| std::fs::rename(&tmp, dir.join("hub.json")));
     if written.is_ok() {
-        *asked = Some(width);
+        *asked = Some(text);
         win::tell_pixelperch();
     }
 }
@@ -187,6 +195,12 @@ mod tests {
         assert_eq!(slots, vec![Slot { left: 1500, top: 1020, right: 1548, bottom: 1080, shown: true }]);
         assert_eq!((slots[0].width(), slots[0].height()), (48, 60));
         assert!(parse_slots("{\"pid\":9").is_none());
+    }
+
+    #[test]
+    fn the_request_says_which_screen_the_strip_is_on() {
+        assert_eq!(request_text(7, 400, Some((-960, 540))), r#"{"pid":7,"width":400,"at":[-960,540]}"#);
+        assert_eq!(request_text(7, 0, None), r#"{"pid":7,"width":0}"#);
     }
 
     #[test]

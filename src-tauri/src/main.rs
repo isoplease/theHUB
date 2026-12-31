@@ -1122,41 +1122,38 @@ fn start_horus_taskbar_sync(app: tauri::AppHandle) {
         loop {
             // Inside PixelPerch's dock the strip follows it closely.
             let docked = pixelperch.step(&app);
-            thread::sleep(Duration::from_millis(if docked.is_empty() { 300 } else { 120 }));
+            thread::sleep(Duration::from_millis(if docked { 120 } else { 300 }));
             let request = read_horus_taskbar_request();
             let current = request.map(|request| (request.monitor_x, request.monitor_y, request.width));
             if current == previous && last_reflow.elapsed() < Duration::from_secs(1) { continue; }
             previous = current;
             last_reflow = Instant::now();
 
-            if !taskbar_mode() { continue; }
-            for (label, window) in app.webview_windows() {
-                if label != "main" && !label.starts_with("strip") { continue; }
-                if docked.contains(&label) { continue; }
-                if !window.is_visible().unwrap_or(false) { continue; }
-                let Ok(position) = window.outer_position() else { continue };
-                let Some(geometry) = windows_work_area::taskbar_geometry(position.x, position.y) else { continue };
-                let monitor_origin = (geometry.monitor.0, geometry.monitor.1);
-                let scale = window.scale_factor().unwrap_or(1.0);
-                let reserve = request
-                    .filter(|layout| (layout.monitor_x, layout.monitor_y) == monitor_origin)
-                    .map(|layout| (layout.width as f64 * scale).round() as i32 + (6.0 * scale).round() as i32)
-                    .unwrap_or(0);
-                let tray_left = geometry.tray_left
-                    .unwrap_or(geometry.monitor.2 - (280.0 * scale).round() as i32);
-                let right_edge = tray_left - (8.0 * scale).round() as i32 - reserve;
-                let Ok(size) = window.outer_size() else { continue };
-                let x = (right_edge - size.width as i32).max(geometry.monitor.0);
-                let y = geometry.monitor.3 - size.height as i32;
-                if position.x != x || position.y != y {
-                    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-                }
+            if !taskbar_mode() || docked { continue; }
+            let Some(window) = app.get_webview_window("main") else { continue };
+            if !window.is_visible().unwrap_or(false) { continue; }
+            let Ok(position) = window.outer_position() else { continue };
+            let Some(geometry) = windows_work_area::taskbar_geometry(position.x, position.y) else { continue };
+            let monitor_origin = (geometry.monitor.0, geometry.monitor.1);
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let reserve = request
+                .filter(|layout| (layout.monitor_x, layout.monitor_y) == monitor_origin)
+                .map(|layout| (layout.width as f64 * scale).round() as i32 + (6.0 * scale).round() as i32)
+                .unwrap_or(0);
+            let tray_left = geometry.tray_left
+                .unwrap_or(geometry.monitor.2 - (280.0 * scale).round() as i32);
+            let right_edge = tray_left - (8.0 * scale).round() as i32 - reserve;
+            let Ok(size) = window.outer_size() else { continue };
+            let x = (right_edge - size.width as i32).max(geometry.monitor.0);
+            let y = geometry.monitor.3 - size.height as i32;
+            if position.x != x || position.y != y {
+                let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
             }
         }
     });
 }
 
-/// Whether a strip sits in PixelPerch's dock (see `pixelperch.rs`).
+/// Whether the strip sits in PixelPerch's dock (see `pixelperch.rs`).
 static PIXELPERCH_DOCKED: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
@@ -1164,91 +1161,90 @@ fn get_pixelperch_docked() -> bool {
     PIXELPERCH_DOCKED.load(Ordering::Acquire)
 }
 
-/// Puts the taskbar strips into the room PixelPerch's dock keeps for them.
+/// Puts the taskbar strip into the room PixelPerch's dock keeps for it.
 #[cfg(target_os = "windows")]
 #[derive(Default)]
 struct PixelPerchDocking {
-    /// Strips in a slot at the last step.
-    docked: std::collections::HashSet<String>,
-    /// Strips hidden because PixelPerch's dock is tucked away or gone.
-    hidden: std::collections::HashSet<String>,
+    /// The strip was in a slot at the last step.
+    docked: bool,
+    /// The strip is hidden because PixelPerch's dock is tucked away or gone.
+    hidden: bool,
 }
 
 #[cfg(target_os = "windows")]
 impl PixelPerchDocking {
-    /// Asks PixelPerch for room, then puts each strip into its slot. Returns
-    /// the strips that are in one; the rest stay where the loop puts them.
-    fn step(&mut self, app: &tauri::AppHandle) -> std::collections::HashSet<String> {
+    /// Asks PixelPerch for room on the strip's screen, then puts the strip into
+    /// its slot. Returns whether it is in one; if not, the loop places it.
+    fn step(&mut self, app: &tauri::AppHandle) -> bool {
+        self.docked = self.place(app);
+        if PIXELPERCH_DOCKED.swap(self.docked, Ordering::AcqRel) != self.docked {
+            let _ = tauri::Emitter::emit(app, "pixelperch-docked", self.docked);
+        }
+        self.docked
+    }
+
+    fn place(&mut self, app: &tauri::AppHandle) -> bool {
         let taskbar = taskbar_mode();
-        pixelperch::ask(match (taskbar, get_strip_collapsed()) {
-            (false, _) => 0,
-            (true, true) => pixelperch::COLLAPSED_WIDTH,
-            (true, false) => pixelperch::EXPANDED_WIDTH,
-        });
+        let Some(window) = app.get_webview_window("main") else { return false };
+        // The size is read before the position: when the strip moves to another screen in
+        // between, the new position counts and it is not put back into the old slot.
+        let size = window.outer_size().ok();
+        let (Ok(handle), Ok(position)) = (window.hwnd(), window.outer_position()) else { return self.docked };
+        let handle = handle.0 as isize;
+        let monitor = windows_work_area::taskbar_geometry(position.x, position.y).map(|g| g.monitor);
+        // There is one strip, so only the dock on its screen keeps room.
+        let at = monitor.map(|(left, top, right, bottom)| ((left + right) / 2, (top + bottom) / 2));
+        match (taskbar, get_strip_collapsed()) {
+            (false, _) => pixelperch::ask(0, None),
+            (true, true) => pixelperch::ask(pixelperch::COLLAPSED_WIDTH, at),
+            (true, false) => pixelperch::ask(pixelperch::EXPANDED_WIDTH, at),
+        }
+        if !self.hidden && !window.is_visible().unwrap_or(false) {
+            return false;
+        }
         let slots = if taskbar { pixelperch::slots() } else { Vec::new() };
-        let mut docked = std::collections::HashSet::new();
-        for (label, window) in app.webview_windows() {
-            if label != "main" && !label.starts_with("strip") {
-                continue;
-            }
-            let ours = self.hidden.contains(&label);
-            if !ours && !window.is_visible().unwrap_or(false) {
-                continue;
-            }
-            let (Ok(handle), Ok(position)) = (window.hwnd(), window.outer_position()) else { continue };
-            let handle = handle.0 as isize;
-            let monitor = windows_work_area::taskbar_geometry(position.x, position.y).map(|g| g.monitor);
-            let slot = monitor.and_then(|m| slots.iter().find(|slot| slot.on(m)).copied());
-            let Some(slot) = slot else {
-                if self.hidden.remove(&label) {
-                    windows_work_area::show_quietly(handle, true);
-                }
-                // Not after a switch to the side layout: that placed the window itself.
-                if self.docked.contains(&label) && taskbar {
-                    restore_strip(&label, &window);
-                }
-                continue;
-            };
-            docked.insert(label.clone());
-            if !slot.shown {
-                if !ours {
-                    windows_work_area::show_quietly(handle, false);
-                    self.hidden.insert(label);
-                }
-                continue;
-            }
-            let size = window.outer_size().ok();
-            if size.map(|s| (s.width, s.height)) != Some((slot.width(), slot.height()))
-                || (position.x, position.y) != (slot.left, slot.top)
-            {
-                windows_work_area::place(handle, slot.left, slot.top, slot.width(), slot.height());
-            }
-            if self.hidden.remove(&label) {
+        let Some(slot) = monitor.and_then(|m| slots.iter().find(|slot| slot.on(m)).copied()) else {
+            if std::mem::take(&mut self.hidden) {
                 windows_work_area::show_quietly(handle, true);
             }
-            windows_work_area::raise_topmost(handle);
+            // Not after a switch to the side layout: that placed the window itself.
+            if self.docked && taskbar {
+                restore_strip(&window);
+            }
+            return false;
+        };
+        if !slot.shown {
+            if !self.hidden {
+                windows_work_area::show_quietly(handle, false);
+                self.hidden = true;
+            }
+            return true;
         }
-        self.docked = docked.clone();
-        let now = !docked.is_empty();
-        if PIXELPERCH_DOCKED.swap(now, Ordering::AcqRel) != now {
-            let _ = tauri::Emitter::emit(app, "pixelperch-docked", now);
+        if size.map(|s| (s.width, s.height)) != Some((slot.width(), slot.height()))
+            || (position.x, position.y) != (slot.left, slot.top)
+        {
+            windows_work_area::place(handle, slot.left, slot.top, slot.width(), slot.height());
         }
-        docked
+        if std::mem::take(&mut self.hidden) {
+            windows_work_area::show_quietly(handle, true);
+        }
+        windows_work_area::raise_topmost(handle);
+        true
     }
 }
 
-/// A strip leaving PixelPerch's dock gets its own size back, at the place
+/// The strip leaving PixelPerch's dock gets its own size back, at the place
 /// it has over Windows' taskbar; the strip loop takes it from there.
 #[cfg(target_os = "windows")]
-fn restore_strip(label: &str, window: &tauri::WebviewWindow) {
+fn restore_strip(window: &tauri::WebviewWindow) {
     let Ok(Some(monitor)) = window.current_monitor() else { return };
     let origin = (monitor.position().x, monitor.position().y);
     let Some(bounds) = default_dock_state(monitor.scale_factor(), true, false, origin, 1.0) else { return };
     let (mut x, mut width) = (bounds.x, bounds.width);
-    if let Ok(mut guard) = STRIPS_COLLAPSED.lock() {
+    if let Ok(mut guard) = STRIP_COLLAPSED.lock() {
         if guard.0 {
             // Collapsed: only the button, and the full width kept for growing.
-            guard.1.get_or_insert_with(Default::default).insert(label.to_string(), width);
+            guard.1 = Some(width);
             let short = (52.0 * monitor.scale_factor()).round() as u32;
             x += width as i32 - short as i32;
             width = short;
@@ -1938,8 +1934,7 @@ async fn open_panel(app: tauri::AppHandle, tab: String, monitor: usize, size: St
         let max_height = (work.3 - work.1).max(1);
         let width = (((560.0 * factor).max(420.0) * scale).round() as i32).min(max_width);
         let height = ((620.0 * factor * scale).round() as i32).min(max_height);
-        let strip_window = app.get_webview_window(&format!("strip{monitor}")).unwrap_or_else(|| main.clone());
-        let strip = (strip_window.outer_position().ok(), strip_window.outer_size().ok());
+        let strip = (main.outer_position().ok(), main.outer_size().ok());
         let gap = (6.0 * scale).round() as i32;
         let saved = PANEL_ANCHOR
             .lock()
@@ -2005,104 +2000,42 @@ fn monitor_count(window: tauri::WebviewWindow) -> usize {
     window.available_monitors().map(|m| m.len()).unwrap_or(1).max(1)
 }
 
-static STRIPS_COLLAPSED: std::sync::Mutex<(bool, Option<std::collections::HashMap<String, u32>>)> = std::sync::Mutex::new((false, None));
+/// Whether the strip is collapsed to its button, and the full width it grows back to.
+static STRIP_COLLAPSED: std::sync::Mutex<(bool, Option<u32>)> = std::sync::Mutex::new((false, None));
 
 #[tauri::command]
 fn get_strip_collapsed() -> bool {
-    STRIPS_COLLAPSED.lock().map(|g| g.0).unwrap_or(false)
+    STRIP_COLLAPSED.lock().map(|g| g.0).unwrap_or(false)
 }
 
-/// Tum seritleri (her ekran) tek dugmeye kisaltir ya da eski genisligine uzatir; sag kenar sabit kalir.
+/// Seridi tek dugmeye kisaltir ya da eski genisligine uzatir; sag kenar sabit kalir.
 #[tauri::command]
 fn set_strip_collapsed(app: tauri::AppHandle, collapsed: bool) -> Result<(), String> {
-    let mut guard = STRIPS_COLLAPSED.lock().map_err(|e| e.to_string())?;
+    let window = app.get_webview_window("main").ok_or("ana pencere yok")?;
+    let mut guard = STRIP_COLLAPSED.lock().map_err(|e| e.to_string())?;
     guard.0 = collapsed;
-    let widths = guard.1.get_or_insert_with(Default::default);
-    // In PixelPerch's dock the strip loop sizes the strips to their slots.
-    let docked = PIXELPERCH_DOCKED.load(Ordering::Acquire);
-    for (label, window) in app.webview_windows() {
-        if docked {
-            break;
-        }
-        if label != "main" && !label.starts_with("strip") {
-            continue;
-        }
-        if !window.is_visible().unwrap_or(false) {
-            continue;
-        }
+    // In PixelPerch's dock the strip loop sizes the strip to its slot.
+    if !PIXELPERCH_DOCKED.load(Ordering::Acquire) && window.is_visible().unwrap_or(false) {
         let scale = window.scale_factor().map_err(|e| e.to_string())?;
         let size = window.outer_size().map_err(|e| e.to_string())?;
         let position = window.outer_position().map_err(|e| e.to_string())?;
         let short = (52.0 * scale).round() as u32;
-        let target = if collapsed {
-            if size.width <= short {
-                continue;
-            }
-            widths.insert(label.clone(), size.width);
-            short
+        let target = if !collapsed {
+            guard.1.take()
+        } else if size.width > short {
+            guard.1 = Some(size.width);
+            Some(short)
         } else {
-            match widths.remove(&label) {
-                Some(width) => width,
-                None => continue,
-            }
+            None
         };
-        let x = position.x + size.width as i32 - target as i32;
-        let _ = window.set_size(tauri::PhysicalSize::new(target, size.height));
-        let _ = window.set_position(tauri::PhysicalPosition::new(x, position.y));
+        if let Some(target) = target {
+            let x = position.x + size.width as i32 - target as i32;
+            let _ = window.set_size(tauri::PhysicalSize::new(target, size.height));
+            let _ = window.set_position(tauri::PhysicalPosition::new(x, position.y));
+        }
     }
     drop(guard);
     let _ = tauri::Emitter::emit(&app, "strip-collapsed", collapsed);
-    Ok(())
-}
-
-/// Gorev cubugu modunda ana serit disindaki her ekranin gorev cubuguna da bir serit koyar.
-/// `enabled` false ise ya da ekran ana seridin ekraniysa o ekranin seridi kapatilir.
-#[tauri::command]
-async fn sync_strips(app: tauri::AppHandle, enabled: bool, main_monitor: usize) -> Result<(), String> {
-    let main = app.get_webview_window("main").ok_or("ana pencere yok")?;
-    let monitors = main.available_monitors().map_err(|e| e.to_string())?;
-    for index in 0..monitors.len().max(1) {
-        let label = format!("strip{index}");
-        let wanted = enabled && index != main_monitor && index < monitors.len();
-        let existing = app.get_webview_window(&label);
-        if !wanted {
-            if let Some(window) = existing {
-                let _ = window.destroy();
-            }
-            continue;
-        }
-        let monitor = &monitors[index];
-        let origin = (monitor.position().x, monitor.position().y);
-        let Some(bounds) = default_dock_state(monitor.scale_factor(), true, false, origin, 1.0) else { continue };
-        let window = match existing {
-            Some(window) => window,
-            None => {
-                let url = tauri::WebviewUrl::App(format!("index.html?view=strip&monitor={index}").into());
-                let window = tauri::WebviewWindowBuilder::new(&app, &label, url)
-                    .title("theHUB")
-                    .decorations(false)
-                    .resizable(false)
-                    .shadow(false)
-                    .transparent(true)
-                    .always_on_top(true)
-                    .skip_taskbar(true)
-                    .visible(false)
-                    .build()
-                    .map_err(|e| e.to_string())?;
-                // Gorev cubugu modunda serit kapanmaz.
-                window.on_window_event(|event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                    }
-                });
-                window
-            }
-        };
-        let _ = window.set_size(tauri::PhysicalSize::new(bounds.width, bounds.height));
-        let _ = window.set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
-        let _ = window.set_always_on_top(true);
-        let _ = window.show();
-    }
     Ok(())
 }
 
@@ -2391,7 +2324,6 @@ fn main() {
             joystick::joystick_ready,
             close_panel,
             hide_joystick,
-            sync_strips,
             #[cfg(target_os = "windows")]
             text_grab::grab_cancel,
             #[cfg(target_os = "windows")]
@@ -2581,11 +2513,10 @@ fn main() {
                     if !taskbar_mode() {
                         continue;
                     }
-                    for (label, strip) in raise_app.webview_windows() {
-                        if (label == "main" || label.starts_with("strip")) && strip.is_visible().unwrap_or(false) {
-                            if let Ok(handle) = strip.hwnd() {
-                                windows_work_area::raise_topmost(handle.0 as isize);
-                            }
+                    let Some(strip) = raise_app.get_webview_window("main") else { continue };
+                    if strip.is_visible().unwrap_or(false) {
+                        if let Ok(handle) = strip.hwnd() {
+                            windows_work_area::raise_topmost(handle.0 as isize);
                         }
                     }
                 });
@@ -2644,7 +2575,7 @@ fn main() {
         if matches!(event, tauri::RunEvent::Exit) {
             // PixelPerch's dock gives our room back.
             #[cfg(target_os = "windows")]
-            pixelperch::ask(0);
+            pixelperch::ask(0, None);
             if let Some(diagnostics) = app.try_state::<Arc<DiagnosticsState>>() {
                 diagnostics.mark_clean_exit();
             }

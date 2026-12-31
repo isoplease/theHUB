@@ -12,7 +12,7 @@ theHUB is a native Windows desktop workspace built with Tauri, React, TypeScript
 - Contacts card with structured exports, a date tracker, and a screenshot tool
 - One Google account (connected under the clock) syncs the shared areas across your PCs: Quick Note V, its shared link board (links grouped into named columns, opened in the default browser with one click) and the "Ortak" tabs of the Date Tracker and Calendar cards
 - Quick Note V also has a **Mind Palace** board: a cork board or whiteboard (S / L / XL) for text, sticky notes and pasted images, with red-string and arrow links, step numbers, photo frames, wheel zoom, drag to pan, locking and a large 1300×650 window. It is stored only on the current PC (IndexedDB), images in their original quality.
-- Media session controls, multi-monitor taskbar strips, a floating panel, and a joystick menu for file conversion (Word/PDF)
+- Media session controls, a taskbar strip that moves between monitors, a floating panel, and a joystick menu for file conversion (Word/PDF)
 - Ctrl+Alt+X screen text capture with Windows OCR
 - Ctrl+F12 shows or hides theHUB; when it shows theHUB, the cursor is ready on a new line at the end of Quick Note I (in taskbar mode the notes panel opens)
 - With PixelPerch's dock replacing the Windows taskbar and its "theHUB on the dock" setting on, the taskbar (mini) layout sits at the dock's right end as part of it; the arrow opens the whole bar there (see `src-tauri/src/pixelperch.rs`)
